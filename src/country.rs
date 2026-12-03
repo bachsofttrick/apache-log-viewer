@@ -59,7 +59,7 @@ impl CountryLookup for NoCountryLookup {
 mod tests {
     use super::*;
 
-    const DB_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/GeoLite2-Country.mmdb");
+    const DB_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/db/GeoLite2-Country.mmdb");
 
     #[test]
     fn no_country_lookup_always_returns_none() {

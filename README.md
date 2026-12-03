@@ -1,9 +1,8 @@
 # Apache Log Viewer (Rust/Axum)
 
-A browser UI for Apache **combined** format access logs. The heavy work moved from a browser
-Web Worker to a Rust/Axum server: it parses files into columnar vectors, resolves countries
-from a local MaxMind database, and answers cross-filter queries over HTTP. The browser keeps
-only the current filter state and a dataset id.
+A browser UI for Apache **combined** format access logs. A Rust/Axum server parses files into
+columnar vectors, resolves countries from a local MaxMind database, and answers cross-filter
+queries over HTTP. The browser keeps only the current filter state and a dataset id.
 
 ## Run
 
@@ -21,7 +20,7 @@ Configuration through environment variables:
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port |
 | `HOST` | `0.0.0.0` | Bind address |
-| `MMDB_PATH` | `GeoLite2-Country.mmdb` | MaxMind country database; missing file disables country features |
+| `MMDB_PATH` | `db/GeoLite2-Country.mmdb` | MaxMind country database; missing file disables country features |
 
 If the country database cannot be opened, the server still starts and hides the country facet,
 country column, and country bandwidth panel.
@@ -65,7 +64,7 @@ from filters and results.
 }
 ```
 
-Datasets live in server memory for the process lifetime. There is no persistence and no
+Each upload replaces the previous dataset in server memory. There is no persistence and no
 access to log files outside the uploaded bytes.
 
 ### `POST /api/datasets/:id/query`
@@ -111,9 +110,8 @@ rows, not just the current page.
 - `src/country.rs` - MaxMind lookup abstraction
 - `src/query.rs` - cross-filter query engine, facets, bandwidth, sorting
 - `static/` - `index.html`, `styles.css`, `app.js` served by Axum
-- `GeoLite2-Country.mmdb` - local country database
+- `db/GeoLite2-Country.mmdb` - local country database
 - `docs/RUST_PORT_SPEC.md` - binding interface used for the parallel port
-- `legacy/` - original browser-only implementation kept for behavior reference
 
 The full design contract, including every struct and JSON key, lives in
 `docs/RUST_PORT_SPEC.md`.

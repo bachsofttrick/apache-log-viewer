@@ -8,9 +8,9 @@ concern instead of changing the contract.
 ## Architecture
 
 The browser uploads log files once to the Rust server. The server parses them into columnar
-vectors, enriches IPs with country data from `GeoLite2-Country.mmdb`, and keeps the dataset in
-memory under an id. Each filter change posts a JSON query to the server and receives the same
-result shape the old Web Worker produced. The server serves the static frontend from `static/`.
+vectors, enriches IPs with country data from `db/GeoLite2-Country.mmdb`, and keeps the current
+dataset in memory under an id. Each filter change posts a JSON query to the server and receives a
+`QueryResult`. The server serves the static frontend from `static/`.
 
 Data flow:
 
@@ -30,7 +30,6 @@ Data flow:
 | `docs/RUST_PORT_SPEC.md`, `README.md` | coordinator |
 
 Only edit files you own. Put unit tests in `#[cfg(test)]` modules inside your own files.
-The legacy browser implementation is preserved in `legacy/` for behavior reference.
 
 ## `src/lib.rs` (already written)
 
@@ -179,7 +178,7 @@ pub struct InputFile {
 pub fn parse_files(inputs: Vec<InputFile>, lookup: &dyn CountryLookup) -> LogData;
 ```
 
-Parsing must mirror `legacy/worker.js` exactly:
+Parsing rules:
 
 - Apache combined line: `IP - - [dd/Mon/yyyy:hh:mm:ss ±hhmm] "REQUEST" STATUS BYTES "REFERRER" "UA"`.
 - Accept status `ddd` or `-` (stored as 0); bytes digits or `-` (stored as -1).
@@ -306,7 +305,7 @@ pub struct QueryResult {
 pub fn run_query(data: &LogData, params: &QueryParams) -> QueryResult;
 ```
 
-Query semantics mirror `legacy/worker.js` `runQuery` / `matches` / `facetValues`:
+Query semantics:
 
 - All filters combine with AND. A facet's counts are computed against all *other* active
   filters, i.e. the facet's own dimension is skipped.
@@ -362,7 +361,8 @@ Routes:
   If no files, return 400 JSON `{"error":"No files uploaded"}`. Sort inputs by file name.
   Label = single file name, or `{first} + {n-1} more`. Total size = sum of byte lengths.
   Call `parser::parse_files(inputs, state.country.as_ref())`, build `Meta` via `data.meta(...)`,
-  store `Arc::new(data)` under a new id, return `UploadResponse` with 200 JSON.
+  replace the stored dataset with `Arc::new(data)` under a new id, dropping the previous one,
+  and return `UploadResponse` with 200 JSON.
   Ids must be unique per process; an atomic counter formatted as hex is sufficient.
 - `POST /api/datasets/:id/query`: `Path<String>` + `State` + `Json<QueryParams>`. Unknown id
   returns 404 JSON `{"error":"Unknown dataset"}`. Known id calls `query::run_query` and
@@ -370,28 +370,26 @@ Routes:
 - Static: `.fallback_service(ServeDir::new(static_dir))` so `/` serves `static/index.html`.
 
 `main.rs`: `#[tokio::main]`, read `PORT` (default `3000`), `HOST` (default `0.0.0.0`),
-`MMDB_PATH` (default `GeoLite2-Country.mmdb`). Try `MmdbCountryLookup::open`; on failure log
+`MMDB_PATH` (default `db/GeoLite2-Country.mmdb`). Try `MmdbCountryLookup::open`; on failure log
 `eprintln!` a warning and use `NoCountryLookup`. Store `static_dir` as `PathBuf::from("static")`.
 Bind, print `Log viewer running at http://HOST:PORT`, and `axum::serve(...)`.
 
 ## `static/` (agent D)
 
-Copy `legacy/index.html`, `legacy/styles.css`, and the rendering/event-handling portion of
-`legacy/app.js`, then replace parsing/query transport:
+The frontend lives in `static/index.html`, `static/styles.css`, and `static/app.js`:
 
 - `loadFiles(files)`: sort by name, build `FormData` with each file under key `files`, POST to
   `/api/datasets` with `XMLHttpRequest` so `upload.onprogress` can drive the existing progress
   bar. On success store `state.datasetId` and the returned `Meta`, reset filters/sort/page,
   set the date inputs from `meta.min_time`/`meta.max_time` shifted by `meta.tz_offset_min`,
   show the viewer, and call `query()`.
-- `query()`: POST JSON to `/api/datasets/${id}/query` with `fetch`, debounced like the legacy
-  code. Guard stale responses with a monotonically increasing `requestId`. Keep the loading
-  overlay behavior. Render with the existing functions unchanged.
+- `query()`: POST JSON to `/api/datasets/${id}/query` with `fetch`, debounced. Guard stale
+  responses with a monotonically increasing `requestId`. Keep the loading overlay behavior.
+  Render with the existing functions unchanged.
 - `queryParams()` must send exactly the `QueryParams` JSON keys from this spec. `dateFrom` /
   `dateTo` are epoch millis or `null`; `bytesMin` / `bytesMax` are numbers or `null`;
   arrays are arrays of strings except `statusClass` which is numbers.
-- Remove all Worker, `mmdb.js`, and progress-phase ("country"/"sort") logic. The progress bar
-  now only reflects upload transfer.
+- The progress bar reflects upload transfer only.
 - Update the two upload hint strings so they no longer claim files stay in the browser.
 - Keep the country facet/columns conditional on `meta.country_available`.
 

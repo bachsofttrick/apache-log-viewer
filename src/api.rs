@@ -60,6 +60,19 @@ fn dataset_label(inputs: &[InputFile]) -> String {
     }
 }
 
+/// The browser keeps one dataset at a time. Replace the map contents so the previous
+/// upload's raw bytes and columnar vectors are dropped instead of retained forever.
+fn store_dataset(state: &AppState, id: String, data: LogData) {
+    let previous = {
+        let mut datasets = state.datasets.write().unwrap();
+        let previous = std::mem::take(&mut *datasets);
+        datasets.insert(id, Arc::new(data));
+        previous
+    };
+    // Deallocate outside the lock; in-flight queries still hold their own Arc clone.
+    drop(previous);
+}
+
 async fn upload_dataset(State(state): State<AppState>, mut multipart: Multipart) -> Response {
     let started = Instant::now();
     let mut inputs: Vec<InputFile> = Vec::new();
@@ -119,11 +132,7 @@ async fn upload_dataset(State(state): State<AppState>, mut multipart: Multipart)
     );
 
     let id = format!("{:x}", NEXT_DATASET_ID.fetch_add(1, Ordering::Relaxed));
-    state
-        .datasets
-        .write()
-        .unwrap()
-        .insert(id.clone(), Arc::new(data));
+    store_dataset(&state, id.clone(), data);
     (StatusCode::OK, Json(UploadResponse { id, meta })).into_response()
 }
 
@@ -159,6 +168,48 @@ pub fn router(state: AppState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::country::NoCountryLookup;
+
+    fn sample_data() -> LogData {
+        let line = b"1.1.1.1 - - [01/Nov/2026:00:00:47 -0800] \"GET /a HTTP/1.1\" 200 1 \"-\" \"UA\"";
+        parse_files(
+            vec![InputFile {
+                name: "access_log".into(),
+                bytes: line.to_vec(),
+            }],
+            &NoCountryLookup,
+        )
+    }
+
+    #[test]
+    fn storing_a_new_dataset_releases_the_previous_one() {
+        let state = AppState {
+            datasets: Arc::new(RwLock::new(HashMap::new())),
+            country: Arc::new(NoCountryLookup),
+            mmdb_path: String::new(),
+            static_dir: PathBuf::new(),
+        };
+        let first_id = "1".to_string();
+        let first = {
+            let data = Arc::new(sample_data());
+            state
+                .datasets
+                .write()
+                .unwrap()
+                .insert(first_id.clone(), data.clone());
+            data
+        };
+        assert_eq!(Arc::strong_count(&first), 2);
+
+        let second_id = "2".to_string();
+        store_dataset(&state, second_id.clone(), sample_data());
+
+        let datasets = state.datasets.read().unwrap();
+        assert_eq!(datasets.len(), 1);
+        assert!(!datasets.contains_key(&first_id));
+        assert!(datasets.contains_key(&second_id));
+        assert_eq!(Arc::strong_count(&first), 1);
+    }
 
     #[test]
     fn label_uses_single_name_or_first_plus_count() {

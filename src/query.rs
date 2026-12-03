@@ -1287,7 +1287,7 @@ mod tests {
                 ("9.9.9.9", 0)
             ]
         );
-        // Unknown selections resolve to an empty id set, which legacy treats as no filter.
+        // Unknown selections resolve to an empty id set, which selects nothing.
         assert_eq!(absent.total, 6);
     }
 }
