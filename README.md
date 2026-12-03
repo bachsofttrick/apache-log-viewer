@@ -36,7 +36,11 @@ Facet lists show the top values. Type in a facet's search box to expand its list
 
 ## Top bandwidth users
 
-The "Top bandwidth users" panel ranks client IPs by total response bytes under the current filters and lists the user agents behind each IP's traffic. It uses the same matched rows as the results, so all filters apply.
+The "Top bandwidth users" panel ranks the top five client IPs by total response bytes under the current filters and lists the user agents behind each IP's traffic. It uses the same matched rows as the results, so all filters apply.
+
+## Top countries by bandwidth
+
+The "Top countries by bandwidth" panel ranks the top five countries by total response bytes under the current filters and lists the client IPs behind each country's traffic. Unresolved IPs are excluded from this panel. It uses the same matched rows as the results, so all filters apply. The panel is hidden when the country database is unavailable.
 
 ## Country lookup
 
@@ -57,4 +61,4 @@ The "Top bandwidth users" panel ranks client IPs by total response bytes under t
 1. The browser reads each chosen file with `File.arrayBuffer()`.
 2. Every buffer is transferred to `worker.js` with zero copy.
 3. The worker loads `GeoLite2-Country.mmdb`, counts lines across all files, builds one set of columnar typed arrays and value dictionaries, resolves each distinct IP to a country, sorts timestamps, then reports combined metadata.
-4. Each filter change sends a query to the worker. It returns matching rows, cross-filtered facet values, aggregate statistics, and query time.
+4. Each filter change sends a query to the worker. It returns matching rows, cross-filtered facet values, aggregate statistics, both top-five bandwidth rankings, and query time.

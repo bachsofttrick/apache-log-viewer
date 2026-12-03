@@ -319,23 +319,42 @@ function renderActiveFilters() {
   };
 }
 
+function bwTags(items, labelOf, max) {
+  const tags = items.slice(0, 3).map((item) =>
+    `<span class="bw-tag">${esc(short(labelOf(item), max))} <span class="oc-num">${esc(prettyBytes(item.bytes))}</span></span>`).join('');
+  const more = items.length > 3 ? `<span class="bw-more">+${items.length - 3} more</span>` : '';
+  return tags + more;
+}
+
+function bwCells(leader, tags) {
+  const share = (leader.share * 100).toFixed(1);
+  return `<td class="oc-num">${esc(prettyBytes(leader.bytes))}</td><td class="oc-num">${nf.format(leader.requests)}</td>` +
+    `<td><span class="share-cell">${share}%<span class="share-bar"><span style="width: ${(leader.share * 100).toFixed(2)}%"></span></span></span></td>` +
+    `<td class="bw-tags">${tags}</td>`;
+}
+
 function renderBandwidth() {
   const leaders = state.result.bandwidth.leaders;
   const showCountry = countryAvailable();
   $('bwCountryHead').hidden = !showCountry;
   $('bandwidthEmpty').hidden = leaders.length > 0;
   $('bandwidthBody').innerHTML = leaders.map((leader, rank) => {
-    const uaCells = leader.uas.slice(0, 3).map((ua) =>
-      `<span class="bw-ua">${esc(short(ua.ua, 60))} <span class="oc-num">${esc(prettyBytes(ua.bytes))}</span></span>`).join('');
-    const more = leader.uas.length > 3 ? `<span class="bw-more">+${leader.uas.length - 3} more</span>` : '';
-    const share = (leader.share * 100).toFixed(1);
     const countryCell = showCountry
       ? `<td title="${esc(leader.countryName)}">${esc(leader.country || leader.countryName)}</td>` : '';
     return `<tr><td class="oc-num">${rank + 1}</td><td class="cell-ip">${esc(short(leader.ip, 24))}</td>${countryCell}` +
-      `<td class="oc-num">${esc(prettyBytes(leader.bytes))}</td><td class="oc-num">${nf.format(leader.requests)}</td>` +
-      `<td><span class="share-cell">${share}%<span class="share-bar"><span style="width: ${(leader.share * 100).toFixed(2)}%"></span></span></span></td>` +
-      `<td class="bw-uas">${uaCells}${more}</td></tr>`;
+      bwCells(leader, bwTags(leader.uas, (ua) => ua.ua, 60)) + '</tr>';
   }).join('');
+}
+
+function renderCountryBandwidth() {
+  const panel = $('countryBandwidthPanel');
+  panel.hidden = !countryAvailable();
+  if (panel.hidden) return;
+  const leaders = state.result.countryBandwidth.leaders;
+  $('countryBandwidthEmpty').hidden = leaders.length > 0;
+  $('countryBandwidthBody').innerHTML = leaders.map((leader, rank) =>
+    `<tr><td class="oc-num">${rank + 1}</td><td title="${esc(leader.countryName)}">${esc(leader.country || leader.countryName)}</td>` +
+    bwCells(leader, bwTags(leader.ips, (ip) => ip.ip, 24)) + '</tr>').join('');
 }
 
 function renderHead() {
@@ -400,6 +419,7 @@ function render() {
   renderFacets();
   renderActiveFilters();
   renderBandwidth();
+  renderCountryBandwidth();
   renderHead();
   renderRows();
   renderPagination();

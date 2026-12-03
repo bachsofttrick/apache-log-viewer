@@ -160,13 +160,44 @@ async function main() {
     'US', 'US', 'AU', 'BR',
   ]);
 
-  const countryBandwidth = query({}).bandwidth.leaders;
-  assert.deepStrictEqual(countryBandwidth.map((l) => [l.ip, l.country, l.countryName]), [
+  const bwWithCountries = query({}).bandwidth.leaders;
+  assert.deepStrictEqual(bwWithCountries.map((l) => [l.ip, l.country, l.countryName]), [
     ['104.22.182.85', 'BR', 'Brazil'],
     ['1.1.1.1', 'AU', 'Australia'],
     ['8.8.8.8', 'US', 'United States'],
   ]);
 
+  // Both ranking panels stop at five entries and follow the active filters.
+  const sixLog = [
+    lineWith(1, '8.8.8.8', 200, '/a', 600, 'UA-A'),
+    lineWith(2, '1.1.1.1', 200, '/b', 500, 'UA-B'),
+    lineWith(3, '114.114.114.114', 200, '/c', 400, 'UA-C'),
+    lineWith(4, '77.88.8.8', 200, '/d', 300, 'UA-D'),
+    lineWith(5, '168.126.63.1', 200, '/e', 200, 'UA-E'),
+    lineWith(6, '202.14.67.4', 200, '/f', 100, 'UA-F'),
+  ].join('\n') + '\n';
+  await init([payload('six.log', sixLog)]);
+
+  const ipTop = query({}).bandwidth;
+  assert.strictEqual(ipTop.leaders.length, 5);
+  assert.deepStrictEqual(ipTop.leaders.map((l) => l.bytes), [600, 500, 400, 300, 200]);
+
+  const countryTop = query({}).countryBandwidth;
+  assert.strictEqual(countryTop.totalBytes, 2100);
+  assert.deepStrictEqual(countryTop.leaders.map((l) => [l.countryName, l.bytes, l.requests, l.share]), [
+    ['United States', 600, 1, 600 / 2100],
+    ['Australia', 500, 1, 500 / 2100],
+    ['China', 400, 1, 400 / 2100],
+    ['Russia', 300, 1, 300 / 2100],
+    ['South Korea', 200, 1, 200 / 2100],
+  ]);
+  assert.deepStrictEqual(countryTop.leaders[0].ips, [{ ip: '8.8.8.8', bytes: 600 }]);
+
+  const onlyChina = query({ country: ['China'] }).countryBandwidth;
+  assert.strictEqual(onlyChina.totalBytes, 400);
+  assert.deepStrictEqual(onlyChina.leaders.map((l) => [l.countryName, l.share]), [['China', 1]]);
+
+  console.log('Country bandwidth tests passed.');
   console.log('Country lookup tests passed.');
   console.log('Bandwidth aggregation tests passed.');
   console.log('Multi-file worker tests passed.');

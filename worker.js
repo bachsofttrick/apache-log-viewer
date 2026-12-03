@@ -356,7 +356,32 @@ function bandwidthOf(byIp) {
     });
   }
   ranked.sort((a, b) => b.bytes - a.bytes || a.ip.localeCompare(b.ip));
-  const leaders = ranked.slice(0, 10).map((entry) => ({
+  const leaders = ranked.slice(0, 5).map((entry) => ({
+    ...entry,
+    share: totalBytes ? entry.bytes / totalBytes : 0,
+  }));
+  return { totalBytes, leaders };
+}
+
+function countryBandwidthOf(byCountry) {
+  let totalBytes = 0;
+  const ranked = [];
+  for (const [countryId, stat] of byCountry) {
+    if (db.dict.country.list[countryId] === UNKNOWN_COUNTRY) continue;
+    totalBytes += stat.bytes;
+    const ips = [...stat.ips].map(([ipId, bytes]) => ({
+      ip: db.dict.ip.list[ipId], bytes,
+    })).sort((a, b) => b.bytes - a.bytes || a.ip.localeCompare(b.ip));
+    ranked.push({
+      country: db.countryCodes[countryId],
+      countryName: db.dict.country.list[countryId],
+      bytes: stat.bytes,
+      requests: stat.requests,
+      ips,
+    });
+  }
+  ranked.sort((a, b) => b.bytes - a.bytes || a.countryName.localeCompare(b.countryName));
+  const leaders = ranked.slice(0, 5).map((entry) => ({
     ...entry,
     share: totalBytes ? entry.bytes / totalBytes : 0,
   }));
@@ -369,6 +394,7 @@ function runQuery(rawParams) {
   const sel = compile(f);
   const matched = [];
   const byIp = new Map();
+  const byCountry = new Map();
   let bytesSum = 0;
   let bytesCount = 0;
   const statusTotals = [0, 0, 0, 0, 0, 0];
@@ -386,6 +412,12 @@ function runQuery(rawParams) {
     ipStat.requests++;
     ipStat.uas.set(db.uaId[i], (ipStat.uas.get(db.uaId[i]) || 0) + rowBytes);
     byIp.set(db.ipId[i], ipStat);
+    const countryId = db.countryId[i];
+    const countryStat = byCountry.get(countryId) || { bytes: 0, requests: 0, ips: new Map() };
+    countryStat.bytes += rowBytes;
+    countryStat.requests++;
+    countryStat.ips.set(db.ipId[i], (countryStat.ips.get(db.ipId[i]) || 0) + rowBytes);
+    byCountry.set(countryId, countryStat);
     const cls = Math.floor(db.status[i] / 100);
     if (cls >= 1 && cls <= 5) statusTotals[cls]++;
   }
@@ -424,6 +456,7 @@ function runQuery(rawParams) {
     facets,
     rows,
     bandwidth: bandwidthOf(byIp),
+    countryBandwidth: countryBandwidthOf(byCountry),
     stats: { bytesSum, bytesAvg: bytesCount ? Math.round(bytesSum / bytesCount) : 0, bytesCount, statusTotals },
     elapsedMs: Math.round(performance.now() - started),
   };

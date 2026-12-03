@@ -325,9 +325,9 @@ main { display: grid; gap: 20px; }
   letter-spacing: 0.5px;
   text-align: left;
 }
-.bw-uas { display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: 420px; white-space: normal; }
-.bw-ua { color: var(--muted); }
-.bw-ua .oc-num { color: var(--text); }
+.bw-tags { display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: 420px; white-space: normal; }
+.bw-tag { color: var(--muted); }
+.bw-tag .oc-num { color: var(--text); }
 .bw-more { color: var(--accent); }
 .share-cell { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .share-bar {
