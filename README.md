@@ -1,24 +1,36 @@
-# Apache Log Viewer
+# Apache Log Viewer (Rust/Axum)
 
-A browser-based viewer for Apache **combined** format access logs. You upload one or more log files in the browser; they are merged, parsed, and queried entirely on your machine. No log data is sent to a server.
+A browser UI for Apache **combined** format access logs. The heavy work moved from a browser
+Web Worker to a Rust/Axum server: it parses files into columnar vectors, resolves countries
+from a local MaxMind database, and answers cross-filter queries over HTTP. The browser keeps
+only the current filter state and a dataset id.
 
 ## Run
 
-Serve the six static files with any static file server:
-
 ```bash
-node server.js
+cargo run --release
 ```
 
-Or without Node:
+Open <http://localhost:3000>. Upload one or more logs; they are merged in filename order,
+which is useful for rotated logs such as `access_log` and `access_log.1`. Choosing files again
+replaces the current dataset.
+
+Configuration through environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port |
+| `HOST` | `0.0.0.0` | Bind address |
+| `MMDB_PATH` | `GeoLite2-Country.mmdb` | MaxMind country database; missing file disables country features |
+
+If the country database cannot be opened, the server still starts and hides the country facet,
+country column, and country bandwidth panel.
+
+Run the Rust tests:
 
 ```bash
-python3 -m http.server 3000
+cargo test
 ```
-
-Open <http://localhost:3000>, then drop one or more logs onto the upload area or click it to choose files. Files are merged into a single view in filename order, which is useful for rotated logs such as `access_log` and `access_log.1`. Choosing files again replaces the current set. `server.js` only serves `index.html`, `styles.css`, `app.js`, `worker.js`, `mmdb.js`, and `GeoLite2-Country.mmdb`. It never reads the log files.
-
-Use `PORT=4000 node server.js` to change the port. Run the parsing tests with `node worker.test.js`.
 
 ## Log format
 
@@ -26,39 +38,82 @@ Use `PORT=4000 node server.js` to change the port. Run the parsing tests with `n
 104.22.182.85 - - [29/Nov/2026:00:00:47 -0800] "GET /imglib/... HTTP/1.1" 200 71128 "https://..." "Mozilla/5.0 ..."
 ```
 
-Parsed fields: remote host, timestamp, request method, request target, status code, response bytes, referrer, and user agent. Lines that do not match this format are counted as unparsed and excluded from filters and results.
+Parsed fields: remote host, timestamp, request method, request target, status code, response
+bytes, referrer, and user agent. Lines that do not match are counted as unparsed and excluded
+from filters and results.
 
-## Cross filtering
+## HTTP API
 
-All active filters combine with AND. Each facet's counts are computed against **all other active filters**, so selecting a value in one facet immediately shows which values are still reachable in every other facet. For example, selecting status `403` and then the `POST` method shows how many 403 responses came from POST requests, while the IP facet still lists the IPs responsible for those requests.
+### `POST /api/datasets`
 
-Facet lists show the top values. Type in a facet's search box to expand its list to values matching that text. The raw log line is available by expanding a result row.
+`multipart/form-data` with one or more parts named `files`. Returns:
 
-## Top bandwidth users
+```json
+{
+  "id": "1",
+  "name": "access_log + 1 more",
+  "size": 123456,
+  "file_count": 2,
+  "total_lines": 1000,
+  "parse_errors": 3,
+  "min_time": 1764408047000,
+  "max_time": 1764490000000,
+  "tz_offset_min": -480,
+  "country_available": true,
+  "distinct": { "ip": 20, "method": 3, "path": 100, "referer": 12, "ua": 30, "country": 8 },
+  "elapsed_ms": 45
+}
+```
 
-The "Top bandwidth users" panel ranks the top five client IPs by total response bytes under the current filters and lists the user agents behind each IP's traffic. It uses the same matched rows as the results, so all filters apply.
+Datasets live in server memory for the process lifetime. There is no persistence and no
+access to log files outside the uploaded bytes.
 
-## Top countries by bandwidth
+### `POST /api/datasets/:id/query`
 
-The "Top countries by bandwidth" panel ranks the top five countries by total response bytes under the current filters and lists the client IPs behind each country's traffic. Unresolved IPs are excluded from this panel. It uses the same matched rows as the results, so all filters apply. The panel is hidden when the country database is unavailable.
+JSON body with all filter keys; omitted keys use defaults:
 
-## Country lookup
+```json
+{
+  "q": "",
+  "ip": [], "method": [], "status": [], "path": [], "referer": [], "ua": [], "country": [],
+  "statusClass": [],
+  "dateFrom": null, "dateTo": null,
+  "bytesMin": null, "bytesMax": null,
+  "sort": "time", "dir": "desc",
+  "offset": 0, "limit": 50,
+  "facetFocus": "", "facetQuery": ""
+}
+```
 
-`GeoLite2-Country.mmdb` is read locally in the browser. The worker resolves each distinct client IP to a country once, then stores the country id on every row. Country is a cross filter, a column in the results, and a column in the top bandwidth panel. Names and ISO codes come from `country` or, when absent, `registered_country`. If the database cannot be loaded, country filtering and its columns are hidden and the viewer continues to work.
+Dates are epoch milliseconds. The response has `total`, `facets`, `rows`, `bandwidth`,
+`countryBandwidth`, `stats`, and `elapsed_ms` keys. See `docs/RUST_PORT_SPEC.md` for the full
+contract.
 
-## Files
+## Features
 
-- `index.html` - viewer layout and upload area
-- `styles.css` - styles
-- `app.js` - upload handling, filter state, cross-filter rendering, sorting, and pagination
-- `worker.js` - Web Worker that parses the uploaded file into typed arrays and answers queries
-- `mmdb.js` - minimal MaxMind DB reader used by the worker
-- `GeoLite2-Country.mmdb` - offline IP-to-country database
-- `server.js` - optional static file host; no access to log files
+All active filters combine with AND. Each facet's counts are computed against all *other*
+active filters, so selecting a value in one facet immediately shows which values remain
+reachable in every other facet. Facet lists show the top values; typing in a facet's search
+box expands its list to matching values. Expanding a result row shows the raw log line.
 
-## Data flow
+The "Top bandwidth users" panel ranks client IPs by response bytes under the current filters
+and lists the user agents behind each IP's traffic. "Top countries by bandwidth" does the same
+for countries and lists the client IPs behind each country's traffic. Both use all matched
+rows, not just the current page.
 
-1. The browser reads each chosen file with `File.arrayBuffer()`.
-2. Every buffer is transferred to `worker.js` with zero copy.
-3. The worker loads `GeoLite2-Country.mmdb`, counts lines across all files, builds one set of columnar typed arrays and value dictionaries, resolves each distinct IP to a country, sorts timestamps, then reports combined metadata.
-4. Each filter change sends a query to the worker. It returns matching rows, cross-filtered facet values, aggregate statistics, both top-five bandwidth rankings, and query time.
+## Layout
+
+- `Cargo.toml`, `Cargo.lock` - crate definition and pinned dependencies
+- `src/main.rs` - Axum bootstrap and configuration
+- `src/api.rs` - routes, in-memory dataset store, multipart upload
+- `src/model.rs` - columnar dataset, dictionaries, metadata
+- `src/parser.rs` - Apache combined log parser
+- `src/country.rs` - MaxMind lookup abstraction
+- `src/query.rs` - cross-filter query engine, facets, bandwidth, sorting
+- `static/` - `index.html`, `styles.css`, `app.js` served by Axum
+- `GeoLite2-Country.mmdb` - local country database
+- `docs/RUST_PORT_SPEC.md` - binding interface used for the parallel port
+- `legacy/` - original browser-only implementation kept for behavior reference
+
+The full design contract, including every struct and JSON key, lives in
+`docs/RUST_PORT_SPEC.md`.

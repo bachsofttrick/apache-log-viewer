@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Apache Log Viewer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">AL</span>
+        <div>
+          <h1>Apache Log Viewer</h1>
+          <p class="subtitle" id="fileInfo">Upload an access log to begin.</p>
+        </div>
+      </div>
+      <div class="topbar-stats" id="topbarStats"></div>
+    </header>
+
+    <main>
+      <section class="panel upload-panel" id="uploadPanel">
+        <label class="drop-zone" id="dropZone" for="fileInput">
+          <span class="drop-icon">⇧</span>
+          <span class="drop-title" id="dropTitle">Drop Apache access logs here, or click to choose files</span>
+          <span class="drop-hint" id="dropHint">Files are parsed on the server and kept in memory for this session.</span>
+          <input id="fileInput" type="file" multiple hidden>
+        </label>
+        <div class="progress" id="progress" hidden>
+          <div class="progress-bar" id="progressBar"></div>
+          <span class="progress-label" id="progressLabel"></span>
+        </div>
+      </section>
+
+      <div id="viewer" hidden>
+        <section class="panel" aria-labelledby="filtersHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="filtersHeading">Cross filters</h2>
+              <p class="hint">Each filter applies across every log element. Facet counts reflect all <em>other</em> active filters.</p>
+            </div>
+            <button class="btn btn-ghost" id="clearAll" type="button">Clear all</button>
+          </div>
+
+          <div class="filter-bar">
+            <label class="field search-field">
+              <span class="field-label">Search text fields</span>
+              <input class="input" id="globalSearch" type="search" placeholder="IP, path, referrer, user agent, status..." autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">From (log time)</span>
+              <input class="input" id="dateFrom" type="date">
+            </label>
+            <label class="field">
+              <span class="field-label">To (log time)</span>
+              <input class="input" id="dateTo" type="date">
+            </label>
+            <label class="field narrow">
+              <span class="field-label">Min bytes</span>
+              <input class="input" id="bytesMin" type="number" min="0" placeholder="0">
+            </label>
+            <label class="field narrow">
+              <span class="field-label">Max bytes</span>
+              <input class="input" id="bytesMax" type="number" min="0" placeholder="any">
+            </label>
+          </div>
+
+          <div class="status-classes" id="statusClasses" aria-label="Status class filter"></div>
+          <div class="facets" id="facets"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="bandwidthHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="bandwidthHeading">Top bandwidth users</h2>
+              <p class="hint">IPs are ranked by response bytes under the current filters. Each row lists the user agents behind that traffic.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="log-table bw-table">
+              <thead>
+                <tr><th>Rank</th><th>Client IP</th><th id="bwCountryHead">Country</th><th>Bytes</th><th>Requests</th><th>Share</th><th>User agents</th></tr>
+              </thead>
+              <tbody id="bandwidthBody"></tbody>
+            </table>
+            <div class="empty" id="bandwidthEmpty" hidden>No requests match the current filters.</div>
+          </div>
+        </section>
+
+        <section class="panel" id="countryBandwidthPanel" aria-labelledby="countryBandwidthHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="countryBandwidthHeading">Top countries by bandwidth</h2>
+              <p class="hint">Countries are ranked by response bytes under the current filters. Each row lists the client IPs behind that traffic.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="log-table bw-table">
+              <thead>
+                <tr><th>Rank</th><th>Country</th><th>Bytes</th><th>Requests</th><th>Share</th><th>Client IPs</th></tr>
+              </thead>
+              <tbody id="countryBandwidthBody"></tbody>
+            </table>
+            <div class="empty" id="countryBandwidthEmpty" hidden>No requests match the current filters.</div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="resultsHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="resultsHeading">Matching requests</h2>
+              <p class="hint" id="resultSummary">Loading...</p>
+            </div>
+            <div class="stats" id="stats"></div>
+          </div>
+          <div class="active-filters" id="activeFilters" hidden></div>
+          <div class="table-wrap">
+            <table class="log-table">
+              <thead id="tableHead"></thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+            <div class="empty" id="emptyState" hidden>No requests match the current filters.</div>
+          </div>
+          <div class="pagination" id="pagination"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <p>Querying the log...</p>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
