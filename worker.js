@@ -274,11 +274,30 @@ function rawLine(i) {
   return decoder.decode(bytes.subarray(localStart, localEnd));
 }
 
+function bandwidthOf(byIp) {
+  let totalBytes = 0;
+  const ranked = [];
+  for (const [ipId, stat] of byIp) {
+    totalBytes += stat.bytes;
+    const uas = [...stat.uas].map(([uaId, bytes]) => ({
+      ua: db.dict.ua.list[uaId], bytes,
+    })).sort((a, b) => b.bytes - a.bytes || a.ua.localeCompare(b.ua));
+    ranked.push({ ip: db.dict.ip.list[ipId], bytes: stat.bytes, requests: stat.requests, uas });
+  }
+  ranked.sort((a, b) => b.bytes - a.bytes || a.ip.localeCompare(b.ip));
+  const leaders = ranked.slice(0, 10).map((entry) => ({
+    ...entry,
+    share: totalBytes ? entry.bytes / totalBytes : 0,
+  }));
+  return { totalBytes, leaders };
+}
+
 function runQuery(rawParams) {
   const started = performance.now();
   const f = normalize(rawParams);
   const sel = compile(f);
   const matched = [];
+  const byIp = new Map();
   let bytesSum = 0;
   let bytesCount = 0;
   const statusTotals = [0, 0, 0, 0, 0, 0];
@@ -289,7 +308,13 @@ function runQuery(rawParams) {
     const i = timeDesc ? db.order[db.n - 1 - k] : (timeAsc ? db.order[k] : k);
     if (!matches(i, f, sel, null)) continue;
     matched.push(i);
+    const rowBytes = db.byteCount[i] >= 0 ? db.byteCount[i] : 0;
     if (db.byteCount[i] >= 0) { bytesSum += db.byteCount[i]; bytesCount++; }
+    const ipStat = byIp.get(db.ipId[i]) || { bytes: 0, requests: 0, uas: new Map() };
+    ipStat.bytes += rowBytes;
+    ipStat.requests++;
+    ipStat.uas.set(db.uaId[i], (ipStat.uas.get(db.uaId[i]) || 0) + rowBytes);
+    byIp.set(db.ipId[i], ipStat);
     const cls = Math.floor(db.status[i] / 100);
     if (cls >= 1 && cls <= 5) statusTotals[cls]++;
   }
@@ -325,6 +350,7 @@ function runQuery(rawParams) {
     total: matched.length,
     facets,
     rows,
+    bandwidth: bandwidthOf(byIp),
     stats: { bytesSum, bytesAvg: bytesCount ? Math.round(bytesSum / bytesCount) : 0, bytesCount, statusTotals },
     elapsedMs: Math.round(performance.now() - started),
   };

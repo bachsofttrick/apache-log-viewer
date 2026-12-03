@@ -306,6 +306,21 @@ function renderActiveFilters() {
   };
 }
 
+function renderBandwidth() {
+  const leaders = state.result.bandwidth.leaders;
+  $('bandwidthEmpty').hidden = leaders.length > 0;
+  $('bandwidthBody').innerHTML = leaders.map((leader, rank) => {
+    const uaCells = leader.uas.slice(0, 3).map((ua) =>
+      `<span class="bw-ua">${esc(short(ua.ua, 60))} <span class="oc-num">${esc(prettyBytes(ua.bytes))}</span></span>`).join('');
+    const more = leader.uas.length > 3 ? `<span class="bw-more">+${leader.uas.length - 3} more</span>` : '';
+    const share = (leader.share * 100).toFixed(1);
+    return `<tr><td class="oc-num">${rank + 1}</td><td class="cell-ip">${esc(short(leader.ip, 24))}</td>` +
+      `<td class="oc-num">${esc(prettyBytes(leader.bytes))}</td><td class="oc-num">${nf.format(leader.requests)}</td>` +
+      `<td><span class="share-cell">${share}%<span class="share-bar"><span style="width: ${(leader.share * 100).toFixed(2)}%"></span></span></span></td>` +
+      `<td class="bw-uas">${uaCells}${more}</td></tr>`;
+  }).join('');
+}
+
 function renderHead() {
   $('tableHead').innerHTML = `<tr>${COLUMNS.map((col) => {
     const sorted = state.sort === col.key;
@@ -365,6 +380,7 @@ function render() {
   renderStatusClasses();
   renderFacets();
   renderActiveFilters();
+  renderBandwidth();
   renderHead();
   renderRows();
   renderPagination();

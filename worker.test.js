@@ -10,8 +10,9 @@ const messages = [];
 global.self = { postMessage: (message) => messages.push(message) };
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, 'worker.js'), 'utf8'), { filename: 'worker.js' });
 
-const line = (day, ip, status, target) =>
-  `${ip} - - [${String(day).padStart(2, '0')}/Nov/2026:00:00:47 -0800] "GET ${target} HTTP/1.1" ${status} 100 "-" "UA"`;
+const lineWith = (day, ip, status, target, bytes, ua) =>
+  `${ip} - - [${String(day).padStart(2, '0')}/Nov/2026:00:00:47 -0800] "GET ${target} HTTP/1.1" ${status} ${bytes} "-" "${ua}"`;
+const line = (day, ip, status, target) => lineWith(day, ip, status, target, 100, 'UA');
 
 function payload(name, text) {
   const source = Buffer.from(text);
@@ -76,4 +77,41 @@ assert.deepStrictEqual(rawLines(), [
   line(1, '1.1.1.1', 200, '/a'), line(3, '3.3.3.3', 500, '/c'), line(4, '4.4.4.4', 301, '/d'),
 ]);
 
+// Bandwidth aggregation follows all matched rows, not just the current page.
+const bwLog = [
+  lineWith(1, '1.1.1.1', 200, '/a', 800, 'UA-A'),
+  lineWith(2, '1.1.1.1', 200, '/b', 800, 'UA-A'),
+  lineWith(3, '1.1.1.1', 404, '/c', 100, 'UA-B'),
+  lineWith(4, '2.2.2.2', 500, '/d', 1000, 'UA-X'),
+  lineWith(5, '3.3.3.3', 200, '/e', 1600, 'UA-Y'),
+].join('\n') + '\n';
+init([payload('bandwidth.log', bwLog)]);
+
+const bw = query({ limit: 1 }).bandwidth;
+assert.strictEqual(bw.totalBytes, 4300);
+// 1700 summed over three rows outranks a single 1600-byte request.
+assert.deepStrictEqual(bw.leaders.map((l) => l.ip), ['1.1.1.1', '3.3.3.3', '2.2.2.2']);
+assert.deepStrictEqual(bw.leaders.map((l) => l.bytes), [1700, 1600, 1000]);
+// UA bytes aggregate across rows and sort by bytes: UA-A (800 + 800) beats UA-B (100).
+assert.deepStrictEqual(bw.leaders[0].uas, [
+  { ua: 'UA-A', bytes: 1600 },
+  { ua: 'UA-B', bytes: 100 },
+]);
+assert.strictEqual(bw.leaders[0].requests, 3);
+assert.strictEqual(bw.leaders[0].share, 1700 / 4300);
+assert.strictEqual(bw.leaders[1].share, 1600 / 4300);
+
+const bw500 = query({ status: ['500'] }).bandwidth;
+assert.strictEqual(bw500.totalBytes, 1000);
+assert.strictEqual(bw500.leaders.length, 1);
+assert.strictEqual(bw500.leaders[0].ip, '2.2.2.2');
+assert.strictEqual(bw500.leaders[0].share, 1);
+
+const bwNone = query({ status: ['999'] }).bandwidth;
+assert.deepStrictEqual(bwNone, { totalBytes: 0, leaders: [] });
+
+init([payload('tie.log', `${lineWith(1, '2.2.2.2', 200, '/a', 500, 'UA-A')}\n${lineWith(2, '1.1.1.1', 200, '/b', 500, 'UA-B')}\n`)]);
+assert.deepStrictEqual(query({}).bandwidth.leaders.map((l) => l.ip), ['1.1.1.1', '2.2.2.2']);
+
+console.log('Bandwidth aggregation tests passed.');
 console.log('Multi-file worker tests passed.');

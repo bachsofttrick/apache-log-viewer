@@ -34,6 +34,10 @@ All active filters combine with AND. Each facet's counts are computed against **
 
 Facet lists show the top values. Type in a facet's search box to expand its list to values matching that text. The raw log line is available by expanding a result row.
 
+## Top bandwidth users
+
+The "Top bandwidth users" panel ranks client IPs by total response bytes under the current filters and lists the user agents behind each IP's traffic. It uses the same matched rows as the results, so all filters apply.
+
 ## Files
 
 - `index.html` - viewer layout and upload area

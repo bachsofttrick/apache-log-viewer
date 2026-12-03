@@ -316,6 +316,30 @@ main { display: grid; gap: 20px; }
 .detail-row td { padding: 0 10px 10px; }
 .empty { padding: 32px; text-align: center; color: var(--muted); }
 
+.bw-table th {
+  padding: 9px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  text-align: left;
+}
+.bw-uas { display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: 420px; white-space: normal; }
+.bw-ua { color: var(--muted); }
+.bw-ua .oc-num { color: var(--text); }
+.bw-more { color: var(--accent); }
+.share-cell { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.share-bar {
+  display: inline-block;
+  width: 80px; height: 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.share-bar > span { display: block; height: 100%; background: var(--violet); }
+
 .pagination { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .page-info { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 8px; }
 select.input { width: auto; font-size: 12px; padding: 5px 8px; }

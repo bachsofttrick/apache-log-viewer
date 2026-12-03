@@ -70,6 +70,24 @@
           <div class="facets" id="facets"></div>
         </section>
 
+        <section class="panel" aria-labelledby="bandwidthHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="bandwidthHeading">Top bandwidth users</h2>
+              <p class="hint">IPs are ranked by response bytes under the current filters. Each row lists the user agents behind that traffic.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="log-table bw-table">
+              <thead>
+                <tr><th>Rank</th><th>Client IP</th><th>Bytes</th><th>Requests</th><th>Share</th><th>User agents</th></tr>
+              </thead>
+              <tbody id="bandwidthBody"></tbody>
+            </table>
+            <div class="empty" id="bandwidthEmpty" hidden>No requests match the current filters.</div>
+          </div>
+        </section>
+
         <section class="panel" aria-labelledby="resultsHeading">
           <div class="panel-head">
             <div>
