@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Apache Log Viewer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">AL</span>
+        <div>
+          <h1>Apache Log Viewer</h1>
+          <p class="subtitle" id="fileInfo">Upload an access log to begin.</p>
+        </div>
+      </div>
+      <div class="topbar-stats" id="topbarStats"></div>
+    </header>
+
+    <main>
+      <section class="panel upload-panel" id="uploadPanel">
+        <label class="drop-zone" id="dropZone" for="fileInput">
+          <span class="drop-icon">⇧</span>
+          <span class="drop-title" id="dropTitle">Drop an Apache access log here, or click to choose a file</span>
+          <span class="drop-hint" id="dropHint">The file stays in your browser. Nothing is uploaded to a server.</span>
+          <input id="fileInput" type="file" hidden>
+        </label>
+        <div class="progress" id="progress" hidden>
+          <div class="progress-bar" id="progressBar"></div>
+          <span class="progress-label" id="progressLabel"></span>
+        </div>
+      </section>
+
+      <div id="viewer" hidden>
+        <section class="panel" aria-labelledby="filtersHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="filtersHeading">Cross filters</h2>
+              <p class="hint">Each filter applies across every log element. Facet counts reflect all <em>other</em> active filters.</p>
+            </div>
+            <button class="btn btn-ghost" id="clearAll" type="button">Clear all</button>
+          </div>
+
+          <div class="filter-bar">
+            <label class="field search-field">
+              <span class="field-label">Search text fields</span>
+              <input class="input" id="globalSearch" type="search" placeholder="IP, path, referrer, user agent, status..." autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">From (log time)</span>
+              <input class="input" id="dateFrom" type="date">
+            </label>
+            <label class="field">
+              <span class="field-label">To (log time)</span>
+              <input class="input" id="dateTo" type="date">
+            </label>
+            <label class="field narrow">
+              <span class="field-label">Min bytes</span>
+              <input class="input" id="bytesMin" type="number" min="0" placeholder="0">
+            </label>
+            <label class="field narrow">
+              <span class="field-label">Max bytes</span>
+              <input class="input" id="bytesMax" type="number" min="0" placeholder="any">
+            </label>
+          </div>
+
+          <div class="status-classes" id="statusClasses" aria-label="Status class filter"></div>
+          <div class="facets" id="facets"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="resultsHeading">
+          <div class="panel-head">
+            <div>
+              <h2 id="resultsHeading">Matching requests</h2>
+              <p class="hint" id="resultSummary">Loading...</p>
+            </div>
+            <div class="stats" id="stats"></div>
+          </div>
+          <div class="active-filters" id="activeFilters" hidden></div>
+          <div class="table-wrap">
+            <table class="log-table">
+              <thead id="tableHead"></thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+            <div class="empty" id="emptyState" hidden>No requests match the current filters.</div>
+          </div>
+          <div class="pagination" id="pagination"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <p>Querying the log...</p>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
