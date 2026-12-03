@@ -1,0 +1,9 @@
+{
+  "name": "apache-log-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release",
+    "serve": "cargo run --release"
+  }
+}
