@@ -2,17 +2,54 @@
 
 // Parses an uploaded Apache combined access log and answers cross-filter queries entirely in the browser.
 
+if (typeof importScripts === 'function') importScripts('mmdb.js');
+
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
 const LINE_RE = /^(\S+) \S+ \S+ \[([^\]]+)\] "([^"]*)" (\d{3}|-) (\d+|-) "([^"]*)" "([^"]*)"/;
 const TIME_RE = /^(\d{2})\/([A-Za-z]{3})\/(\d{4}):(\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2})$/;
 const FIELD_TO_COLUMN = {
   ip: 'ipId', method: 'methodId', status: 'status', path: 'pathId',
-  referer: 'refId', ua: 'uaId',
+  referer: 'refId', ua: 'uaId', country: 'countryId',
 };
 const FILTER_FIELDS = Object.keys(FIELD_TO_COLUMN);
+const UNKNOWN_COUNTRY = 'Unknown';
 
 const decoder = new TextDecoder('utf-8');
 let db = null;
+let countryReader = null;
+let countryPromise = null;
+let countryError = null;
+
+async function loadCountryReader() {
+  if (countryPromise) return countryPromise;
+  countryPromise = (async () => {
+    try {
+      self.postMessage({ type: 'progress', phase: 'country', pct: 1, processed: 0, total: 1 });
+      const response = await fetch('GeoLite2-Country.mmdb');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      countryReader = new self.MMDBReader(await response.arrayBuffer());
+      return true;
+    } catch (error) {
+      countryError = error.message;
+      return false;
+    }
+  })();
+  return countryPromise;
+}
+
+function countryOf(ip) {
+  if (!countryReader) return null;
+  try {
+    const record = countryReader.lookup(ip);
+    const located = record && (record.country || record.registered_country);
+    if (!located) return null;
+    const names = located.names || {};
+    const name = names.en || names['zh-CN'] || Object.values(names)[0];
+    return name ? { name, code: located.iso_code || '' } : null;
+  } catch (error) {
+    return null;
+  }
+}
 
 function makeDict() {
   return { list: [], lower: [], map: new Map() };
@@ -37,8 +74,9 @@ function parseTime(raw) {
   return { ms, offset: offsetMin };
 }
 
-function init(files, name, job) {
+async function init(files, name, job) {
   const started = performance.now();
+  await loadCountryReader();
   const prepared = files.map(({ buffer, size }) => {
     const bytes = new Uint8Array(buffer);
     let lineCount = 0;
@@ -61,6 +99,10 @@ function init(files, name, job) {
   const uaId = new Uint32Array(totalLines);
   const dict = { ip: makeDict(), method: makeDict(), path: makeDict(), referer: makeDict(), ua: makeDict() };
   const sources = [];
+  let countryDict = null;
+  let countryCodes = [];
+  let countryByIpId = null;
+  let countryId = null;
 
   let n = 0;
   let virtualPos = 0;
@@ -127,15 +169,37 @@ function init(files, name, job) {
   for (let i = 0; i < n; i++) order[i] = i;
   order.sort((a, b) => ts[a] - ts[b]);
 
-  db = { sources, offsets, valid, ts, ipId, methodId, pathId, status, byteCount, refId, uaId, dict, order, n, errors, tzOffset, minTime, maxTime };
+  countryDict = makeDict();
+  idFor(countryDict, UNKNOWN_COUNTRY);
+  countryCodes = [''];
+  countryByIpId = new Uint16Array(dict.ip.list.length);
+  for (let ipId = 0; ipId < dict.ip.list.length; ipId++) {
+    const found = countryOf(dict.ip.list[ipId]);
+    if (!found) continue;
+    if (!countryDict.map.has(found.name)) {
+      idFor(countryDict, found.name);
+      countryCodes.push(found.code);
+    }
+    countryByIpId[ipId] = countryDict.map.get(found.name);
+  }
+  dict.country = countryDict;
+  countryId = new Uint16Array(n);
+  for (let i = 0; i < n; i++) countryId[i] = countryByIpId[ipId[i]];
+
+  db = {
+    sources, offsets, valid, ts, ipId, methodId, pathId, status, byteCount, refId, uaId,
+    countryId, countryByIpId, countryCodes, dict, order, n, errors, tzOffset, minTime, maxTime,
+  };
   self.postMessage({
     type: 'ready',
     job,
     meta: {
       name, size: totalBytes, fileCount: files.length, totalLines: n, parseErrors: errors, minTime, maxTime, tzOffset,
+      countryAvailable: Boolean(countryReader), countryError,
       distinct: {
         ip: dict.ip.list.length, method: dict.method.list.length,
         path: dict.path.list.length, referer: dict.referer.list.length, ua: dict.ua.list.length,
+        country: countryDict.list.length - 1,
       },
       elapsedMs: Math.round(performance.now() - started),
     },
@@ -147,7 +211,7 @@ function normalize(p) {
     q: (p.q || '').toLowerCase(),
     selections: {
       ip: p.ip || [], method: p.method || [], status: (p.status || []).map(String),
-      path: p.path || [], referer: p.referer || [], ua: p.ua || [],
+      path: p.path || [], referer: p.referer || [], ua: p.ua || [], country: p.country || [],
     },
     statusClasses: (p.statusClass || []).map(Number).filter(Boolean),
     dateFrom: p.dateFrom === '' || p.dateFrom == null ? -Infinity : Number(p.dateFrom),
@@ -190,6 +254,7 @@ function matches(i, f, sel, skip) {
         !db.dict.path.lower[db.pathId[i]].includes(f.q) &&
         !db.dict.referer.lower[db.refId[i]].includes(f.q) &&
         !db.dict.ua.lower[db.uaId[i]].includes(f.q) &&
+        !db.dict.country.lower[db.countryId[i]].includes(f.q) &&
         !String(db.status[i]).includes(f.q)) return false;
   }
   for (const field of FILTER_FIELDS) {
@@ -282,7 +347,13 @@ function bandwidthOf(byIp) {
     const uas = [...stat.uas].map(([uaId, bytes]) => ({
       ua: db.dict.ua.list[uaId], bytes,
     })).sort((a, b) => b.bytes - a.bytes || a.ua.localeCompare(b.ua));
-    ranked.push({ ip: db.dict.ip.list[ipId], bytes: stat.bytes, requests: stat.requests, uas });
+    const countryId = db.countryByIpId[ipId];
+    ranked.push({
+      ip: db.dict.ip.list[ipId],
+      country: db.countryCodes[countryId],
+      countryName: db.dict.country.list[countryId],
+      bytes: stat.bytes, requests: stat.requests, uas,
+    });
   }
   ranked.sort((a, b) => b.bytes - a.bytes || a.ip.localeCompare(b.ip));
   const leaders = ranked.slice(0, 10).map((entry) => ({
@@ -320,7 +391,7 @@ function runQuery(rawParams) {
   }
 
   if (!timeDesc && !timeAsc) {
-    const sortColumns = { ip: db.ipId, method: db.methodId, status: db.status, bytes: db.byteCount, path: db.pathId, referer: db.refId, ua: db.uaId };
+    const sortColumns = { ip: db.ipId, method: db.methodId, status: db.status, bytes: db.byteCount, path: db.pathId, referer: db.refId, ua: db.uaId, country: db.countryId };
     const column = sortColumns[f.sort] || db.ts;
     matched.sort((a, b) => {
       const cmp = column[a] === column[b] ? a - b : (column[a] < column[b] ? -1 : 1);
@@ -332,6 +403,8 @@ function runQuery(rawParams) {
     index: i,
     time: formatTime(db.ts[i]),
     ip: db.dict.ip.list[db.ipId[i]],
+    country: db.countryCodes[db.countryId[i]],
+    countryName: db.dict.country.list[db.countryId[i]],
     method: db.dict.method.list[db.methodId[i]],
     status: db.status[i] || '-',
     bytes: db.byteCount[i] >= 0 ? db.byteCount[i] : '-',
@@ -342,7 +415,7 @@ function runQuery(rawParams) {
   }));
 
   const facets = {};
-  for (const field of ['ip', 'method', 'status', 'statusClass', 'path', 'referer', 'ua']) {
+  for (const field of ['ip', 'method', 'status', 'statusClass', 'path', 'referer', 'ua', 'country']) {
     facets[field] = facetValues(field, f, sel);
   }
 
@@ -359,11 +432,9 @@ function runQuery(rawParams) {
 self.onmessage = (event) => {
   const msg = event.data;
   if (msg.type === 'init') {
-    try {
-      init(msg.files, msg.name, msg.job);
-    } catch (error) {
+    init(msg.files, msg.name, msg.job).catch((error) => {
       self.postMessage({ type: 'error', message: error.message, job: msg.job });
-    }
+    });
     return;
   }
   if (msg.type === 'query') {

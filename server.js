@@ -13,6 +13,8 @@ const FILES = {
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/worker.js': ['worker.js', 'text/javascript; charset=utf-8'],
+  '/mmdb.js': ['mmdb.js', 'text/javascript; charset=utf-8'],
+  '/GeoLite2-Country.mmdb': ['GeoLite2-Country.mmdb', 'application/octet-stream'],
 };
 
 http.createServer((req, res) => {

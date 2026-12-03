@@ -2,6 +2,7 @@
 
 const FACETS = [
   { key: 'ip', label: 'Client IP' },
+  { key: 'country', label: 'Country' },
   { key: 'method', label: 'Method' },
   { key: 'status', label: 'Status code' },
   { key: 'path', label: 'Request path' },
@@ -12,6 +13,7 @@ const FACETS = [
 const COLUMNS = [
   { key: 'time', label: 'Time' },
   { key: 'ip', label: 'Client IP' },
+  { key: 'country', label: 'Country' },
   { key: 'method', label: 'Method' },
   { key: 'status', label: 'Status' },
   { key: 'bytes', label: 'Bytes' },
@@ -22,7 +24,7 @@ const COLUMNS = [
 
 const nf = new Intl.NumberFormat('en-US');
 const emptyFilters = () => ({
-  q: '', ip: [], method: [], status: [], path: [], referer: [], ua: [],
+  q: '', ip: [], method: [], status: [], path: [], referer: [], ua: [], country: [],
   statusClass: [], dateFrom: '', dateTo: '', bytesMin: '', bytesMax: '',
 });
 const state = {
@@ -37,6 +39,10 @@ const state = {
   result: null,
   expanded: null,
 };
+
+const countryAvailable = () => Boolean(state.meta && state.meta.countryAvailable);
+const visibleFacets = () => countryAvailable() ? FACETS : FACETS.filter((facet) => facet.key !== 'country');
+const visibleColumns = () => countryAvailable() ? COLUMNS : COLUMNS.filter((column) => column.key !== 'country');
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,7 +75,7 @@ function queryParams() {
   return {
     q: f.q,
     ip: [...f.ip], method: [...f.method], status: [...f.status],
-    path: [...f.path], referer: [...f.referer], ua: [...f.ua],
+    path: [...f.path], referer: [...f.referer], ua: [...f.ua], country: [...f.country],
     statusClass: [...f.statusClass],
     dateFrom: dateToEpoch(f.dateFrom, false),
     dateTo: dateToEpoch(f.dateTo, true),
@@ -153,6 +159,10 @@ function initWorker() {
   worker.onmessage = ({ data }) => {
     if (data.job !== undefined && data.job !== uploadId) return;
     if (data.type === 'progress') {
+      if (data.phase === 'country') {
+        showProgress('Loading country database', 1, 'GeoLite2-Country.mmdb');
+        return;
+      }
       showProgress(data.phase === 'sort' ? 'Sorting by time' : 'Parsing log',
         data.phase === 'sort' ? data.pct : 2 + Math.round(data.pct * 0.88),
         `${nf.format(data.processed)} / ${nf.format(data.total)} lines`);
@@ -200,12 +210,15 @@ function initWorker() {
 function renderMeta() {
   const m = state.meta;
   const fileLabel = m.fileCount > 1 ? ` · ${m.fileCount} files` : '';
-  $('fileInfo').textContent = `${m.name}${fileLabel} · ${nf.format(m.totalLines)} lines · ${prettyBytes(m.size)} · ${m.parseErrors ? `${nf.format(m.parseErrors)} unparsed lines` : 'all lines parsed'}`;
-  $('topbarStats').innerHTML = [
+  const countryNote = m.countryAvailable ? '' : ` · country data unavailable${m.countryError ? `: ${short(m.countryError, 60)}` : ''}`;
+  $('fileInfo').textContent = `${m.name}${fileLabel} · ${nf.format(m.totalLines)} lines · ${prettyBytes(m.size)} · ${m.parseErrors ? `${nf.format(m.parseErrors)} unparsed lines` : 'all lines parsed'}${countryNote}`;
+  const stats = [
     ['Distinct IPs', nf.format(m.distinct.ip)],
     ['Distinct paths', nf.format(m.distinct.path)],
     ['User agents', nf.format(m.distinct.ua)],
-  ].map(([label, value]) => `<span class="stat-pill">${label} <strong>${value}</strong></span>`).join('');
+  ];
+  if (m.countryAvailable) stats.splice(1, 0, ['Countries', nf.format(m.distinct.country)]);
+  $('topbarStats').innerHTML = stats.map(([label, value]) => `<span class="stat-pill">${label} <strong>${value}</strong></span>`).join('');
 }
 
 function renderStatusClasses() {
@@ -229,7 +242,7 @@ function renderFacets() {
     scrollPositions.set(list.dataset.facet, list.scrollTop);
   }
 
-  container.innerHTML = FACETS.map(({ key, label }) => {
+  container.innerHTML = visibleFacets().map(({ key, label }) => {
     const info = state.result.facets[key];
     const selected = new Set(state.filters[key]);
     const searchValue = state.facetQueries[key] || '';
@@ -263,7 +276,7 @@ function collectActiveFilters() {
   const f = state.filters;
   const chips = [];
   if (f.q) chips.push({ label: `Search: ${short(f.q, 40)}`, remove: () => { f.q = ''; $('globalSearch').value = ''; } });
-  for (const facet of FACETS) {
+  for (const facet of visibleFacets()) {
     for (const value of f[facet.key]) {
       const captured = value;
       chips.push({ label: `${facet.label}: ${short(value, 40)}`, remove: () => {
@@ -308,13 +321,17 @@ function renderActiveFilters() {
 
 function renderBandwidth() {
   const leaders = state.result.bandwidth.leaders;
+  const showCountry = countryAvailable();
+  $('bwCountryHead').hidden = !showCountry;
   $('bandwidthEmpty').hidden = leaders.length > 0;
   $('bandwidthBody').innerHTML = leaders.map((leader, rank) => {
     const uaCells = leader.uas.slice(0, 3).map((ua) =>
       `<span class="bw-ua">${esc(short(ua.ua, 60))} <span class="oc-num">${esc(prettyBytes(ua.bytes))}</span></span>`).join('');
     const more = leader.uas.length > 3 ? `<span class="bw-more">+${leader.uas.length - 3} more</span>` : '';
     const share = (leader.share * 100).toFixed(1);
-    return `<tr><td class="oc-num">${rank + 1}</td><td class="cell-ip">${esc(short(leader.ip, 24))}</td>` +
+    const countryCell = showCountry
+      ? `<td title="${esc(leader.countryName)}">${esc(leader.country || leader.countryName)}</td>` : '';
+    return `<tr><td class="oc-num">${rank + 1}</td><td class="cell-ip">${esc(short(leader.ip, 24))}</td>${countryCell}` +
       `<td class="oc-num">${esc(prettyBytes(leader.bytes))}</td><td class="oc-num">${nf.format(leader.requests)}</td>` +
       `<td><span class="share-cell">${share}%<span class="share-bar"><span style="width: ${(leader.share * 100).toFixed(2)}%"></span></span></span></td>` +
       `<td class="bw-uas">${uaCells}${more}</td></tr>`;
@@ -322,7 +339,7 @@ function renderBandwidth() {
 }
 
 function renderHead() {
-  $('tableHead').innerHTML = `<tr>${COLUMNS.map((col) => {
+  $('tableHead').innerHTML = `<tr>${visibleColumns().map((col) => {
     const sorted = state.sort === col.key;
     const arrow = sorted ? (state.dir === 'asc' ? ' ↑' : ' ↓') : '';
     return `<th class="${sorted ? 'sorted' : ''}"><button type="button" data-sort="${col.key}">${col.label}${arrow}</button></th>`;
@@ -334,8 +351,10 @@ function renderRows() {
   $('emptyState').hidden = rows.length > 0;
   $('tableBody').innerHTML = rows.map((row) => {
     const cls = Number(row.status) >= 100 ? `s${Math.floor(Number(row.status) / 100)}` : '';
+    const countryCell = countryAvailable()
+      ? `<td title="${esc(row.countryName)}">${esc(row.country || row.countryName)}</td>` : '';
     const cells = [
-      `<td class="cell-ip">${esc(short(row.ip, 24))}</td>`,
+      `<td class="cell-ip">${esc(short(row.ip, 24))}</td>${countryCell}`,
       `<td>${esc(row.method)}</td>`,
       `<td><span class="status ${cls}">${esc(row.status)}</span></td>`,
       `<td class="oc-num">${esc(row.bytes)}</td>`,
@@ -344,7 +363,7 @@ function renderRows() {
       `<td title="${esc(row.ua)}">${esc(short(row.ua, 60))}</td>`,
     ];
     const expanded = state.expanded === row.index;
-    const detail = expanded ? `<tr class="detail-row"><td colspan="${COLUMNS.length}"><pre class="raw-line">${esc(row.raw)}</pre></td></tr>` : '';
+    const detail = expanded ? `<tr class="detail-row"><td colspan="${visibleColumns().length}"><pre class="raw-line">${esc(row.raw)}</pre></td></tr>` : '';
     return `<tr class="${expanded ? 'expanded' : ''}" data-index="${row.index}"><td class="cell-time"><button class="expand-btn" type="button" data-expand="${row.index}" aria-label="Show raw line">${expanded ? '▾' : '▸'}</button> ${esc(short(row.time, 19))}</td>${cells.join('')}</tr>${detail}`;
   }).join('');
 }
