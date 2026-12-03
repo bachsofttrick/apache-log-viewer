@@ -1,16 +1,30 @@
 use super::{Bandwidth, BandwidthLeader, IpBytes, UaBytes};
 use crate::model::{LogData, UNKNOWN_COUNTRY};
-use std::collections::BTreeMap;
+use rayon::prelude::*;
+use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Agg {
     pub(super) bytes: i64,
     pub(super) requests: usize,
-    pub(super) uas: BTreeMap<u32, i64>,
-    pub(super) ips: BTreeMap<u32, i64>,
+    pub(super) uas: HashMap<u32, i64>,
+    pub(super) ips: HashMap<u32, i64>,
 }
 
-fn sorted_uas(data: &LogData, uas: &BTreeMap<u32, i64>) -> Vec<UaBytes> {
+impl Agg {
+    pub(super) fn merge(&mut self, other: Agg) {
+        self.bytes += other.bytes;
+        self.requests += other.requests;
+        for (id, bytes) in other.uas {
+            *self.uas.entry(id).or_default() += bytes;
+        }
+        for (id, bytes) in other.ips {
+            *self.ips.entry(id).or_default() += bytes;
+        }
+    }
+}
+
+fn sorted_uas(data: &LogData, uas: &HashMap<u32, i64>) -> Vec<UaBytes> {
     let mut result: Vec<UaBytes> = uas
         .iter()
         .map(|(id, bytes)| UaBytes {
@@ -27,7 +41,7 @@ fn sorted_uas(data: &LogData, uas: &BTreeMap<u32, i64>) -> Vec<UaBytes> {
     result
 }
 
-fn sorted_ips(data: &LogData, ips: &BTreeMap<u32, i64>) -> Vec<IpBytes> {
+fn sorted_ips(data: &LogData, ips: &HashMap<u32, i64>) -> Vec<IpBytes> {
     let mut result: Vec<IpBytes> = ips
         .iter()
         .map(|(id, bytes)| IpBytes {
@@ -52,19 +66,27 @@ fn share(bytes: i64, total: i64) -> f64 {
     }
 }
 
-pub(super) fn bandwidth_of(data: &LogData, by_ip: &BTreeMap<u32, Agg>) -> Bandwidth {
-    let total_bytes: i64 = by_ip.values().map(|stat| stat.bytes).sum();
-    let mut leaders: Vec<BandwidthLeader> = by_ip
-        .iter()
-        .map(|(ip_id, stat)| {
-            let country_id = *data.country_by_ip.get(*ip_id as usize).unwrap_or(&0) as usize;
+pub(super) fn bandwidth_of(data: &LogData, by_ip: &[Agg]) -> Bandwidth {
+    let total_bytes: i64 = by_ip.par_iter().map(|stat| stat.bytes).sum();
+    let mut candidates: Vec<(usize, i64)> = by_ip
+        .par_iter()
+        .enumerate()
+        .filter(|(_, stat)| stat.requests > 0)
+        .map(|(ip_id, stat)| (ip_id, stat.bytes))
+        .collect();
+    candidates.par_sort_unstable_by(|(left_id, left_bytes), (right_id, right_bytes)| {
+        right_bytes
+            .cmp(left_bytes)
+            .then_with(|| data.dict_ip.values[*left_id].cmp(&data.dict_ip.values[*right_id]))
+    });
+    let leaders = candidates
+        .into_iter()
+        .take(5)
+        .map(|(ip_id, bytes)| {
+            let stat = &by_ip[ip_id];
+            let country_id = *data.country_by_ip.get(ip_id).unwrap_or(&0) as usize;
             BandwidthLeader {
-                ip: data
-                    .dict_ip
-                    .values
-                    .get(*ip_id as usize)
-                    .cloned()
-                    .unwrap_or_default(),
+                ip: data.dict_ip.values.get(ip_id).cloned().unwrap_or_default(),
                 country: data
                     .country_codes
                     .get(country_id)
@@ -76,30 +98,31 @@ pub(super) fn bandwidth_of(data: &LogData, by_ip: &BTreeMap<u32, Agg>) -> Bandwi
                     .get(country_id)
                     .cloned()
                     .unwrap_or_default(),
-                bytes: stat.bytes,
+                bytes,
                 requests: stat.requests,
-                share: share(stat.bytes, total_bytes),
+                share: share(bytes, total_bytes),
                 uas: sorted_uas(data, &stat.uas),
                 ips: Vec::new(),
             }
         })
         .collect();
-    leaders.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.ip.cmp(&b.ip)));
-    leaders.truncate(5);
     Bandwidth {
         total_bytes,
         leaders,
     }
 }
 
-pub(super) fn country_bandwidth_of(data: &LogData, by_country: &BTreeMap<u16, Agg>) -> Bandwidth {
+pub(super) fn country_bandwidth_of(data: &LogData, by_country: &[Agg]) -> Bandwidth {
     let mut total_bytes = 0;
     let mut leaders: Vec<BandwidthLeader> = Vec::new();
-    for (country_id, stat) in by_country {
+    for (country_id, stat) in by_country.iter().enumerate() {
+        if stat.requests == 0 {
+            continue;
+        }
         let name = data
             .dict_country
             .values
-            .get(*country_id as usize)
+            .get(country_id)
             .map(String::as_str)
             .unwrap_or("");
         if name == UNKNOWN_COUNTRY {
@@ -110,7 +133,7 @@ pub(super) fn country_bandwidth_of(data: &LogData, by_country: &BTreeMap<u16, Ag
             ip: String::new(),
             country: data
                 .country_codes
-                .get(*country_id as usize)
+                .get(country_id)
                 .cloned()
                 .unwrap_or_default(),
             country_name: name.to_string(),

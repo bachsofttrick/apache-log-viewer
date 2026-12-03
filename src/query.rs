@@ -1,4 +1,5 @@
 use crate::model::{Dictionary, LogData};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -314,109 +315,38 @@ fn selected_values<'a>(field: &str, params: &'a QueryParams, f: &'a Compiled) ->
     }
 }
 
-fn facet_values(data: &LogData, field: &str, params: &QueryParams, f: &Compiled) -> Facet {
-    let focused = f.facet_focus == field && !f.facet_query.is_empty();
-    let limit = if focused { 60 } else { 12 };
-    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
-    for row in 0..data.time_ms.len() {
-        if !matches(data, row, params, f, Some(field)) {
-            continue;
-        }
-        let key = if field == "statusClass" {
-            (data.status[row] / 100) as i64
-        } else {
-            column_value(data, field, row)
-        };
-        *counts.entry(key).or_insert(0) += 1;
-    }
-    let distinct = counts.len();
-    let dict = dict_for(data, field);
-    let mut values: Vec<FacetValue> = counts
-        .into_iter()
-        .map(|(key, count)| {
-            let value = match dict {
-                Some(d) => d
-                    .values
-                    .get(key as usize)
-                    .cloned()
-                    .unwrap_or_else(|| key.to_string()),
-                None => key.to_string(),
-            };
-            FacetValue {
-                value,
-                count,
-                key: key.to_string(),
-            }
-        })
-        .collect();
-    if focused {
-        values.retain(|entry| entry.value.to_lowercase().contains(&f.facet_query));
-    }
-    let mut seen: BTreeSet<String> = values.iter().map(|entry| entry.value.clone()).collect();
-    for value in selected_values(field, params, f) {
-        if seen.insert(value.clone()) {
-            values.push(FacetValue {
-                key: value.clone(),
-                value,
-                count: 0,
-            });
-        }
-    }
-    values.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.value.cmp(&b.value)));
-    values.truncate(limit);
-    Facet { values, distinct }
-}
-
 mod bandwidth;
+mod facet;
+mod scan;
+
 use bandwidth::*;
+use facet::facet_values;
+use scan::{Scan, scan_rows};
 
 pub fn run_query(data: &LogData, params: &QueryParams) -> QueryResult {
     let started = Instant::now();
     let f = compile(data, params);
-    let n = data.time_ms.len();
-    let mut matched: Vec<u32> = Vec::with_capacity(n);
-    let mut by_ip: BTreeMap<u32, Agg> = BTreeMap::new();
-    let mut by_country: BTreeMap<u16, Agg> = BTreeMap::new();
-    let mut bytes_sum = 0;
-    let mut bytes_count = 0;
-    let mut status_totals = [0usize; 6];
-
-    for k in 0..n {
-        let row = if f.sort == "time" {
-            if f.asc {
-                data.order[k] as usize
-            } else {
-                data.order[n - 1 - k] as usize
-            }
-        } else {
-            k
-        };
-        if !matches(data, row, params, &f, None) {
-            continue;
-        }
-        matched.push(row as u32);
-        let row_bytes = data.bytes[row].max(0);
-        if data.bytes[row] >= 0 {
-            bytes_sum += data.bytes[row];
-            bytes_count += 1;
-        }
-        let ip_stat = by_ip.entry(data.ip[row]).or_default();
-        ip_stat.bytes += row_bytes;
-        ip_stat.requests += 1;
-        *ip_stat.uas.entry(data.ua[row]).or_default() += row_bytes;
-        let country_stat = by_country.entry(data.country[row]).or_default();
-        country_stat.bytes += row_bytes;
-        country_stat.requests += 1;
-        *country_stat.ips.entry(data.ip[row]).or_default() += row_bytes;
-        let class = data.status[row] / 100;
-        if (1..=5).contains(&class) {
-            status_totals[class as usize] += 1;
-        }
-    }
+    let (scan, facets): (Scan, BTreeMap<String, Facet>) = rayon::join(
+        || scan_rows(data, params, &f),
+        || {
+            FACET_FIELDS
+                .par_iter()
+                .map(|&field| (field.to_string(), facet_values(data, field, params, &f)))
+                .collect()
+        },
+    );
+    let Scan {
+        mut matched,
+        by_ip,
+        by_country,
+        bytes_sum,
+        bytes_count,
+        status_totals,
+    } = scan;
 
     if f.sort != "time" {
         let field = f.sort.as_str();
-        matched.sort_by(|a, b| {
+        matched.par_sort_unstable_by(|a, b| {
             let av = column_value(data, field, *a as usize);
             let bv = column_value(data, field, *b as usize);
             let cmp = av.cmp(&bv).then_with(|| a.cmp(b));
@@ -455,17 +385,15 @@ pub fn run_query(data: &LogData, params: &QueryParams) -> QueryResult {
         })
         .collect();
 
-    let mut facets = BTreeMap::new();
-    for field in FACET_FIELDS {
-        facets.insert(field.to_string(), facet_values(data, field, params, &f));
-    }
+    let bandwidth = bandwidth_of(data, &by_ip);
+    let country_bandwidth = country_bandwidth_of(data, &by_country);
 
     QueryResult {
         total: matched.len(),
         facets,
         rows,
-        bandwidth: bandwidth_of(data, &by_ip),
-        country_bandwidth: country_bandwidth_of(data, &by_country),
+        bandwidth,
+        country_bandwidth,
         stats: Stats {
             bytes_sum,
             bytes_avg: average(bytes_sum, bytes_count),

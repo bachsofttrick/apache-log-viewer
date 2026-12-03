@@ -6,6 +6,7 @@ use std::collections::HashMap;
 mod bandwidth;
 mod facets;
 mod filters;
+mod parallel;
 mod sorting;
 
 #[derive(Clone, Copy)]

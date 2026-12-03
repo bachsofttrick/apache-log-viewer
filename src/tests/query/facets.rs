@@ -40,6 +40,60 @@ fn empty_results_keep_absent_selections_and_zero_stats() {
 }
 
 #[test]
+fn facet_top_values_use_highest_counts_not_first_keys() {
+    let paths: [&str; 15] = [
+        "/p00", "/p01", "/p02", "/p03", "/p04", "/p05", "/p06", "/p07", "/p08", "/p09", "/p10",
+        "/p11", "/p12", "/p13", "/p14",
+    ];
+    let mut specs = Vec::new();
+    for (index, path) in paths.iter().enumerate() {
+        for _ in 0..=index {
+            specs.push(Spec {
+                path,
+                ..spec("1.1.1.1", 200, 1, "UA-A", 1)
+            });
+        }
+    }
+    let data = build(&specs);
+    let result = query(&data, QueryParams::default());
+    let expected: Vec<(&str, usize)> = paths
+        .iter()
+        .rev()
+        .take(12)
+        .enumerate()
+        .map(|(rank, path)| (*path, 15 - rank))
+        .collect();
+    assert_eq!(values(&result.facets["path"]), expected);
+    assert_eq!(result.facets["path"].distinct, 15);
+}
+
+#[test]
+fn facet_ties_keep_lexicographically_smallest_values() {
+    let paths: [&str; 14] = [
+        "/a00", "/a01", "/a02", "/a03", "/a04", "/a05", "/a06", "/a07", "/a08", "/a09", "/a10",
+        "/a11", "/a12", "/a13",
+    ];
+    let mut specs: Vec<Spec> = paths
+        .iter()
+        .map(|path| Spec {
+            path,
+            ..spec("1.1.1.1", 200, 1, "UA-A", 1)
+        })
+        .collect();
+    for _ in 0..20 {
+        specs.push(Spec {
+            path: "/zzz",
+            ..spec("1.1.1.1", 200, 1, "UA-A", 1)
+        });
+    }
+    let data = build(&specs);
+    let result = query(&data, QueryParams::default());
+    let mut expected: Vec<(&str, usize)> = vec![("/zzz", 20)];
+    expected.extend(paths[..11].iter().map(|path| (*path, 1)));
+    assert_eq!(values(&result.facets["path"]), expected);
+}
+
+#[test]
 fn focused_facet_filters_values_and_appends_absent_selection() {
     let data = fixture();
     let focused = query(
