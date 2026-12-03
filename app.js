@@ -106,8 +106,12 @@ function hideProgress() {
   $('progress').hidden = true;
 }
 
-async function loadFile(file) {
-  if (!file) return;
+async function loadFiles(fileList) {
+  const files = [...fileList].filter((file) => file && file.size !== undefined);
+  if (!files.length) return;
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  const label = files.length === 1 ? files[0].name : `${files[0].name} + ${files.length - 1} more`;
   const id = ++uploadId;
   requestId++;
   state.meta = null;
@@ -122,19 +126,24 @@ async function loadFile(file) {
   for (const inputId of ['globalSearch', 'dateFrom', 'dateTo', 'bytesMin', 'bytesMax']) $(inputId).value = '';
   $('viewer').hidden = true;
   $('topbarStats').innerHTML = '';
-  $('fileInfo').textContent = `Reading ${file.name}...`;
-  $('dropTitle').textContent = `${file.name} · ${prettyBytes(file.size)}`;
-  $('dropHint').textContent = 'The file stays in your browser. Nothing is uploaded to a server.';
-  showProgress('Reading file', 0, prettyBytes(file.size));
+  $('fileInfo').textContent = `Reading ${label}...`;
+  $('dropTitle').textContent = `${label} · ${prettyBytes(totalBytes)}`;
+  $('dropHint').textContent = 'The files stay in your browser. Nothing is uploaded to a server.';
   try {
-    const buffer = await file.arrayBuffer();
-    if (id !== uploadId) return;
-    showProgress('Transferring to worker', 1, prettyBytes(file.size));
-    worker.postMessage({ type: 'init', buffer, name: file.name, size: file.size, job: id }, [buffer]);
+    const payload = [];
+    for (let i = 0; i < files.length; i++) {
+      if (id !== uploadId) return;
+      showProgress('Reading files', Math.round(i / files.length * 100), `${i + 1} of ${files.length}: ${files[i].name}`);
+      const buffer = await files[i].arrayBuffer();
+      if (id !== uploadId) return;
+      payload.push({ buffer, name: files[i].name, size: files[i].size });
+    }
+    showProgress('Transferring to worker', 1, label);
+    worker.postMessage({ type: 'init', files: payload, name: label, job: id }, payload.map((file) => file.buffer));
   } catch (error) {
     if (id === uploadId) {
       hideProgress();
-      $('fileInfo').textContent = `Could not read file: ${error.message}`;
+      $('fileInfo').textContent = `Could not read files: ${error.message}`;
     }
   }
 }
@@ -164,7 +173,7 @@ function initWorker() {
       $('dateFrom').value = state.filters.dateFrom;
       $('dateTo').value = state.filters.dateTo;
       $('dropTitle').textContent = `${data.meta.name} is loaded`;
-      $('dropHint').textContent = 'Choose another file to replace it.';
+      $('dropHint').textContent = 'Choose files to replace this set.';
       showProgress('Ready', 100, `${nf.format(data.meta.totalLines)} lines in ${data.meta.elapsedMs} ms`);
       setTimeout(hideProgress, 500);
       $('viewer').hidden = false;
@@ -190,7 +199,8 @@ function initWorker() {
 
 function renderMeta() {
   const m = state.meta;
-  $('fileInfo').textContent = `${m.name} · ${nf.format(m.totalLines)} lines · ${prettyBytes(m.size)} · ${m.parseErrors ? `${nf.format(m.parseErrors)} unparsed lines` : 'all lines parsed'}`;
+  const fileLabel = m.fileCount > 1 ? ` · ${m.fileCount} files` : '';
+  $('fileInfo').textContent = `${m.name}${fileLabel} · ${nf.format(m.totalLines)} lines · ${prettyBytes(m.size)} · ${m.parseErrors ? `${nf.format(m.parseErrors)} unparsed lines` : 'all lines parsed'}`;
   $('topbarStats').innerHTML = [
     ['Distinct IPs', nf.format(m.distinct.ip)],
     ['Distinct paths', nf.format(m.distinct.path)],
@@ -367,7 +377,8 @@ function resetAndQuery() {
 }
 
 $('fileInput').addEventListener('change', (event) => {
-  loadFile(event.target.files[0]);
+  loadFiles(event.target.files);
+  event.target.value = '';
 });
 
 const dropZone = $('dropZone');
@@ -379,7 +390,7 @@ dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging
 dropZone.addEventListener('drop', (event) => {
   event.preventDefault();
   dropZone.classList.remove('dragging');
-  loadFile(event.dataTransfer.files[0]);
+  loadFiles(event.dataTransfer.files);
 });
 
 $('globalSearch').addEventListener('input', (event) => {

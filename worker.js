@@ -37,84 +37,102 @@ function parseTime(raw) {
   return { ms, offset: offsetMin };
 }
 
-function init(buffer, name, size, job) {
+function init(files, name, job) {
   const started = performance.now();
-  const bytes = new Uint8Array(buffer);
-  let lineCount = 0;
-  for (let i = 0; i < bytes.length; i++) if (bytes[i] === 10) lineCount++;
-  if (bytes.length && bytes[bytes.length - 1] !== 10) lineCount++;
+  const prepared = files.map(({ buffer, size }) => {
+    const bytes = new Uint8Array(buffer);
+    let lineCount = 0;
+    for (let i = 0; i < bytes.length; i++) if (bytes[i] === 10) lineCount++;
+    if (bytes.length && bytes[bytes.length - 1] !== 10) lineCount++;
+    return { bytes, size, lineCount };
+  });
+  const totalLines = prepared.reduce((sum, file) => sum + file.lineCount, 0);
+  const totalBytes = prepared.reduce((sum, file) => sum + file.size, 0);
 
-  const offsets = new Uint32Array(lineCount + 1);
-  const valid = new Uint8Array(lineCount);
-  const ts = new Float64Array(lineCount);
-  const ipId = new Uint32Array(lineCount);
-  const methodId = new Uint16Array(lineCount);
-  const pathId = new Uint32Array(lineCount);
-  const status = new Int32Array(lineCount);
-  const byteCount = new Int32Array(lineCount);
-  const refId = new Uint32Array(lineCount);
-  const uaId = new Uint32Array(lineCount);
+  const offsets = new Uint32Array(totalLines + 1);
+  const valid = new Uint8Array(totalLines);
+  const ts = new Float64Array(totalLines);
+  const ipId = new Uint32Array(totalLines);
+  const methodId = new Uint16Array(totalLines);
+  const pathId = new Uint32Array(totalLines);
+  const status = new Int32Array(totalLines);
+  const byteCount = new Int32Array(totalLines);
+  const refId = new Uint32Array(totalLines);
+  const uaId = new Uint32Array(totalLines);
   const dict = { ip: makeDict(), method: makeDict(), path: makeDict(), referer: makeDict(), ua: makeDict() };
+  const sources = [];
 
   let n = 0;
+  let virtualPos = 0;
+  let processed = 0;
   let errors = 0;
   let tzOffset = -480;
-  let pos = 0;
   let minTime = Infinity;
   let maxTime = -Infinity;
-  const reportEvery = Math.max(1, Math.floor(lineCount / 20));
+  const reportEvery = Math.max(1, Math.floor(totalLines / 20));
 
-  for (let i = 0; i < lineCount; i++) {
-    let end = bytes.indexOf(10, pos);
-    if (end === -1) end = bytes.length;
-    offsets[n] = pos;
-    let stop = end;
-    if (stop > pos && bytes[stop - 1] === 13) stop--;
-    const line = decoder.decode(bytes.subarray(pos, stop));
-    pos = end + 1;
+  for (const file of prepared) {
+    const { bytes, lineCount } = file;
+    const sourceStart = virtualPos;
+    sources.push({ bytes, start: sourceStart, end: sourceStart + bytes.length });
+    let pos = 0;
+    for (let i = 0; i < lineCount; i++) {
+      let end = bytes.indexOf(10, pos);
+      if (end === -1) end = bytes.length;
+      offsets[n] = sourceStart + pos;
+      let stop = end;
+      if (stop > pos && bytes[stop - 1] === 13) stop--;
+      const line = decoder.decode(bytes.subarray(pos, stop));
+      pos = end + 1;
 
-    const m = LINE_RE.exec(line);
-    if (!m) { errors++; n++; continue; }
+      const m = LINE_RE.exec(line);
+      if (!m) {
+        errors++;
+        n++;
+      } else {
+        const [, ip, timeRaw, request, statusRaw, bytesRaw, referer, ua] = m;
+        const parsedTime = parseTime(timeRaw);
+        if (n === 0) tzOffset = parsedTime.offset;
 
-    const [, ip, timeRaw, request, statusRaw, bytesRaw, referer, ua] = m;
-    const parsedTime = parseTime(timeRaw);
-    if (n === 0) tzOffset = parsedTime.offset;
+        const firstSpace = request.indexOf(' ');
+        const method = firstSpace === -1 ? request : request.slice(0, firstSpace);
+        const requestTarget = firstSpace === -1 ? '' : request.slice(firstSpace + 1).replace(/\s+HTTP\/[\d.]+$/, '');
 
-    const firstSpace = request.indexOf(' ');
-    const method = firstSpace === -1 ? request : request.slice(0, firstSpace);
-    const requestTarget = firstSpace === -1 ? '' : request.slice(firstSpace + 1).replace(/\s+HTTP\/[\d.]+$/, '');
-
-    ts[n] = parsedTime.ms;
-    ipId[n] = idFor(dict.ip, ip);
-    methodId[n] = idFor(dict.method, method);
-    pathId[n] = idFor(dict.path, requestTarget);
-    status[n] = statusRaw === '-' ? 0 : Number(statusRaw);
-    byteCount[n] = bytesRaw === '-' ? -1 : Number(bytesRaw);
-    refId[n] = idFor(dict.referer, referer);
-    uaId[n] = idFor(dict.ua, ua);
-    valid[n] = 1;
-    if (parsedTime.ms) {
-      if (parsedTime.ms < minTime) minTime = parsedTime.ms;
-      if (parsedTime.ms > maxTime) maxTime = parsedTime.ms;
+        ts[n] = parsedTime.ms;
+        ipId[n] = idFor(dict.ip, ip);
+        methodId[n] = idFor(dict.method, method);
+        pathId[n] = idFor(dict.path, requestTarget);
+        status[n] = statusRaw === '-' ? 0 : Number(statusRaw);
+        byteCount[n] = bytesRaw === '-' ? -1 : Number(bytesRaw);
+        refId[n] = idFor(dict.referer, referer);
+        uaId[n] = idFor(dict.ua, ua);
+        valid[n] = 1;
+        if (parsedTime.ms) {
+          if (parsedTime.ms < minTime) minTime = parsedTime.ms;
+          if (parsedTime.ms > maxTime) maxTime = parsedTime.ms;
+        }
+        n++;
+      }
+      processed++;
+      if (processed % reportEvery === 0) {
+        self.postMessage({ type: 'progress', phase: 'parse', pct: Math.round(processed / totalLines * 90), processed, total: totalLines, job });
+      }
     }
-    n++;
-    if (i % reportEvery === 0) {
-      self.postMessage({ type: 'progress', phase: 'parse', pct: Math.round(i / lineCount * 90), processed: i, total: lineCount, job });
-    }
+    virtualPos = sourceStart + bytes.length + 1;
   }
-  offsets[n] = bytes.length;
-  self.postMessage({ type: 'progress', phase: 'sort', pct: 92, processed: n, total: lineCount, job });
+  offsets[n] = virtualPos;
+  self.postMessage({ type: 'progress', phase: 'sort', pct: 92, processed: n, total: totalLines, job });
 
   const order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
   order.sort((a, b) => ts[a] - ts[b]);
 
-  db = { bytes, offsets, valid, ts, ipId, methodId, pathId, status, byteCount, refId, uaId, dict, order, n, errors, tzOffset, minTime, maxTime };
+  db = { sources, offsets, valid, ts, ipId, methodId, pathId, status, byteCount, refId, uaId, dict, order, n, errors, tzOffset, minTime, maxTime };
   self.postMessage({
     type: 'ready',
     job,
     meta: {
-      name, size, totalLines: n, parseErrors: errors, minTime, maxTime, tzOffset,
+      name, size: totalBytes, fileCount: files.length, totalLines: n, parseErrors: errors, minTime, maxTime, tzOffset,
       distinct: {
         ip: dict.ip.list.length, method: dict.method.list.length,
         path: dict.path.list.length, referer: dict.referer.list.length, ua: dict.ua.list.length,
@@ -233,10 +251,27 @@ function formatTime(ms) {
 }
 
 function rawLine(i) {
+  const start = db.offsets[i];
   let end = db.offsets[i + 1];
-  if (end > db.offsets[i] && db.bytes[end - 1] === 10) end--;
-  if (end > db.offsets[i] && db.bytes[end - 1] === 13) end--;
-  return decoder.decode(db.bytes.subarray(db.offsets[i], end));
+  const sources = db.sources;
+  let source = sources[sources.length - 1];
+  let lo = 0;
+  let hi = sources.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (start >= sources[mid].start) {
+      source = sources[mid];
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const localStart = start - source.start;
+  let localEnd = Math.min(end, source.end) - source.start;
+  const bytes = source.bytes;
+  if (localEnd > localStart && bytes[localEnd - 1] === 10) localEnd--;
+  if (localEnd > localStart && bytes[localEnd - 1] === 13) localEnd--;
+  return decoder.decode(bytes.subarray(localStart, localEnd));
 }
 
 function runQuery(rawParams) {
@@ -299,7 +334,7 @@ self.onmessage = (event) => {
   const msg = event.data;
   if (msg.type === 'init') {
     try {
-      init(msg.buffer, msg.name, msg.size, msg.job);
+      init(msg.files, msg.name, msg.job);
     } catch (error) {
       self.postMessage({ type: 'error', message: error.message, job: msg.job });
     }

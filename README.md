@@ -1,6 +1,6 @@
 # Apache Log Viewer
 
-A browser-based viewer for a large Apache **combined** format access log. You upload the log file in the browser; it is parsed and queried entirely on your machine. No log data is sent to a server.
+A browser-based viewer for Apache **combined** format access logs. You upload one or more log files in the browser; they are merged, parsed, and queried entirely on your machine. No log data is sent to a server.
 
 ## Run
 
@@ -16,9 +16,9 @@ Or without Node:
 python3 -m http.server 3000
 ```
 
-Open <http://localhost:3000>, then drop `access_log` onto the upload area or click it to choose the file. `server.js` only serves `index.html`, `styles.css`, `app.js`, and `worker.js`. It never reads `access_log`.
+Open <http://localhost:3000>, then drop one or more logs onto the upload area or click it to choose files. Files are merged into a single view in filename order, which is useful for rotated logs such as `access_log` and `access_log.1`. Choosing files again replaces the current set. `server.js` only serves `index.html`, `styles.css`, `app.js`, and `worker.js`. It never reads the log files.
 
-Use `PORT=4000 node server.js` to change the port.
+Use `PORT=4000 node server.js` to change the port. Run the parsing tests with `node worker.test.js`.
 
 ## Log format
 
@@ -44,7 +44,7 @@ Facet lists show the top values. Type in a facet's search box to expand its list
 
 ## Data flow
 
-1. The browser reads the chosen file with `File.arrayBuffer()`.
-2. The buffer is transferred to `worker.js` with zero copy.
-3. The worker counts lines, builds columnar typed arrays and value dictionaries, sorts timestamps, then reports metadata.
+1. The browser reads each chosen file with `File.arrayBuffer()`.
+2. Every buffer is transferred to `worker.js` with zero copy.
+3. The worker counts lines across all files, builds one set of columnar typed arrays and value dictionaries, sorts timestamps, then reports combined metadata.
 4. Each filter change sends a query to the worker. It returns matching rows, cross-filtered facet values, aggregate statistics, and query time.
