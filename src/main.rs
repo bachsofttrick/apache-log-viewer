@@ -13,7 +13,8 @@ async fn main() {
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(3000);
     let host = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
-    let mmdb_path = env::var("MMDB_PATH").unwrap_or_else(|_| "db/GeoLite2-Country.mmdb".to_string());
+    let mmdb_path =
+        env::var("MMDB_PATH").unwrap_or_else(|_| "db/GeoLite2-Country.mmdb".to_string());
 
     let country: Arc<dyn CountryLookup> = match MmdbCountryLookup::open(&mmdb_path) {
         Ok(lookup) => {

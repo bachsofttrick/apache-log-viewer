@@ -108,10 +108,13 @@ rows, not just the current page.
 - `src/model.rs` - columnar dataset, dictionaries, metadata
 - `src/parser.rs` - Apache combined log parser
 - `src/country.rs` - MaxMind lookup abstraction
-- `src/query.rs` - cross-filter query engine, facets, bandwidth, sorting
+- `src/query.rs` - cross-filter query engine, facets, sorting
+- `src/query/bandwidth.rs` - bandwidth aggregation and ranking helpers
+- `src/tests/` - unit tests, one file per module; query tests grouped in `src/tests/query/`
 - `static/` - `index.html`, `styles.css`, `app.js` served by Axum
 - `db/GeoLite2-Country.mmdb` - local country database
 - `docs/RUST_PORT_SPEC.md` - binding interface used for the parallel port
 
 The full design contract, including every struct and JSON key, lives in
-`docs/RUST_PORT_SPEC.md`.
+`docs/RUST_PORT_SPEC.md`. Rust source files stay under 500 lines; tests are
+kept in separate files and attached with `#[cfg(test)] #[path = "..."] mod tests;`.
