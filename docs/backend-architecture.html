@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Backend architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      padding: 2rem 1.5rem;
+    }
+    .frame { max-width: 1280px; width: 100%; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Diagram Design</p>
+    <h1>Backend architecture</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="backend-architecture-title backend-architecture-desc">
+        <title id="backend-architecture-title">Backend architecture</title>
+        <desc id="backend-architecture-desc">The browser calls the Axum router, which dispatches to the upload and query routes and serves static files; the upload route parses logs into an in-memory dataset store, and the query route runs cross-filter queries against it.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zones -->
+        <rect x="288" y="80" width="416" height="540" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="304" y="84" width="80" height="12" rx="2" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="344" y="93" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.14em" text-anchor="middle">HTTP LAYER</text>
+
+        <rect x="752" y="80" width="488" height="540" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="768" y="84" width="64" height="12" rx="2" fill="#ececec" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="800" y="93" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.14em" text-anchor="middle">CORE</text>
+
+        <!-- Connectors: drawn before nodes -->
+        <path d="M 240,328 H 264 Q 272,328 272,320 V 184 Q 272,176 280,176 H 336" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 240,376 H 272 Q 280,376 280,384 V 496 Q 280,504 288,504 H 336" fill="none" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <line x1="402" y1="224" x2="402" y2="280" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="606" y1="224" x2="606" y2="280" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 492,304 H 716 Q 724,304 724,296 V 184 Q 724,176 732,176 H 776" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 696,320 H 728 Q 736,320 736,328 V 432 Q 736,440 744,440 H 776" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="976" y1="176" x2="1000" y2="176" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 876,224 V 344 Q 876,352 884,352 H 1092 Q 1100,352 1100,360 V 392" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="976" y1="440" x2="1000" y2="440" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Browser -->
+        <g>
+          <rect x="40" y="304" width="200" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="40" y="304" width="200" height="96" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+          <rect x="48" y="310" width="32" height="12" rx="2" fill="none" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+          <text x="64" y="319" fill="rgba(90,101,128,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">UI</text>
+          <text x="140" y="344" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Browser UI</text>
+          <text x="140" y="366" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">static/index.html</text>
+          <text x="140" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">app.js · api.js</text>
+        </g>
+
+        <!-- Router -->
+        <g>
+          <rect x="336" y="128" width="320" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="336" y="128" width="320" height="96" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+          <rect x="344" y="134" width="40" height="12" rx="2" fill="none" stroke="rgba(191,69,32,0.40)" stroke-width="0.8"/>
+          <text x="364" y="143" fill="rgba(191,69,32,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">ENTRY</text>
+          <text x="496" y="168" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Axum router</text>
+          <text x="496" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">src/main.rs · api::router</text>
+          <text x="496" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TcpListener → serve()</text>
+        </g>
+
+        <!-- Upload route -->
+        <g>
+          <rect x="312" y="280" width="180" height="112" rx="6" fill="#f5f5f5"/>
+          <rect x="312" y="280" width="180" height="112" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="320" y="286" width="40" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="340" y="295" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">ROUTE</text>
+          <text x="402" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Upload route</text>
+          <text x="402" y="340" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">POST /api/datasets</text>
+          <text x="402" y="358" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">upload_dataset()</text>
+          <text x="402" y="376" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">multipart files</text>
+        </g>
+
+        <!-- Query route -->
+        <g>
+          <rect x="516" y="280" width="180" height="112" rx="6" fill="#f5f5f5"/>
+          <rect x="516" y="280" width="180" height="112" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="524" y="286" width="40" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="544" y="295" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">ROUTE</text>
+          <text x="606" y="320" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Query route</text>
+          <text x="606" y="340" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">POST /api/datasets/</text>
+          <text x="606" y="358" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">{id}/query · JSON</text>
+          <text x="606" y="376" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">query_dataset()</text>
+        </g>
+
+        <!-- Static fallback -->
+        <g>
+          <rect x="336" y="456" width="320" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="336" y="456" width="320" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="344" y="462" width="40" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="364" y="471" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">ROUTE</text>
+          <text x="496" y="496" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Static assets</text>
+          <text x="496" y="518" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ServeDir · static/</text>
+          <text x="496" y="536" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fallback_service()</text>
+        </g>
+
+        <!-- Log parser -->
+        <g>
+          <rect x="776" y="128" width="200" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="776" y="128" width="200" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="784" y="134" width="32" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="800" y="143" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">FN</text>
+          <text x="876" y="168" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Log parser</text>
+          <text x="876" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">parse_files()</text>
+          <text x="876" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">parse_line() · dictionaries</text>
+        </g>
+
+        <!-- Country lookup -->
+        <g>
+          <rect x="1000" y="128" width="200" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="1000" y="128" width="200" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="1008" y="134" width="32" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="1024" y="143" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">FN</text>
+          <text x="1100" y="168" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Country lookup</text>
+          <text x="1100" y="190" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CountryLookup</text>
+          <text x="1100" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Mmdb / NoCountry</text>
+        </g>
+
+        <!-- Query engine -->
+        <g>
+          <rect x="776" y="392" width="200" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="776" y="392" width="200" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="784" y="398" width="32" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="800" y="407" fill="rgba(45,49,66,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">FN</text>
+          <text x="876" y="432" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Query engine</text>
+          <text x="876" y="454" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">run_query()</text>
+          <text x="876" y="472" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">scan · facet · bandwidth</text>
+        </g>
+
+        <!-- Dataset store -->
+        <g>
+          <rect x="1000" y="392" width="200" height="96" rx="6" fill="#f5f5f5"/>
+          <rect x="1000" y="392" width="200" height="96" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+          <rect x="1008" y="398" width="40" height="12" rx="2" fill="none" stroke="rgba(191,69,32,0.40)" stroke-width="0.8"/>
+          <text x="1028" y="407" fill="rgba(191,69,32,0.80)" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="middle">STORE</text>
+          <text x="1100" y="432" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Dataset store</text>
+          <text x="1100" y="454" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">LogData · vectors</text>
+          <text x="1100" y="472" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Arc&lt;RwLock&lt;HashMap&gt;&gt;</text>
+        </g>
+
+        <!-- Legend: words only inside blocks -->
+        <line x1="40" y1="648" x2="1240" y2="648" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <rect x="40" y="656" width="112" height="20" rx="4" fill="#ffffff" stroke="#2e5aa8" stroke-width="1"/>
+        <text x="96" y="670" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">HTTP / API</text>
+        <rect x="168" y="656" width="112" height="20" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="224" y="670" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">INTERNAL</text>
+        <rect x="296" y="656" width="112" height="20" rx="4" fill="#ffffff" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4"/>
+        <text x="352" y="670" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">OPTIONAL</text>
+        <rect x="424" y="656" width="96" height="20" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="472" y="670" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">FOCAL</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

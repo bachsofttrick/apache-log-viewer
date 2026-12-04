@@ -1,5 +1,7 @@
 # Apache Log Viewer (Rust/Axum)
 
+**Built with Hy4 Flash**
+
 A browser UI for Apache **combined** format access logs. A Rust/Axum server parses files into
 columnar vectors, resolves countries from a local MaxMind database, and answers cross-filter
 queries over HTTP. The browser keeps only the current filter state and a dataset id.
@@ -30,6 +32,14 @@ Run the Rust tests:
 ```bash
 cargo test
 ```
+
+## Architecture
+
+The Axum backend exposes two POST routes and a static-file fallback. The diagram shows the
+router, handlers, core functions, and in-memory dataset store. A
+[HTML version](docs/backend-architecture.html) is also available.
+
+![Backend architecture diagram](docs/backend-architecture.png)
 
 ## Log format
 
@@ -118,3 +128,6 @@ rows, not just the current page.
 The full design contract, including every struct and JSON key, lives in
 `docs/RUST_PORT_SPEC.md`. Rust source files stay under 500 lines; tests are
 kept in separate files and attached with `#[cfg(test)] #[path = "..."] mod tests;`.
+
+## Original prompts
+Read them [here](docs/original-prompt.md).
