@@ -331,6 +331,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .detail-row td { padding: 0 10px 10px; }
 .empty { padding: 32px; text-align: center; color: var(--muted); }
 
+.bw-table { width: max-content; min-width: 100%; }
 .bw-table th {
   padding: 9px 10px;
   color: var(--muted);
@@ -339,11 +340,13 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
   text-transform: uppercase;
   letter-spacing: 0.5px;
   text-align: left;
+  white-space: nowrap;
 }
-.bw-tags { display: flex; flex-wrap: wrap; gap: 2px 12px; max-width: 420px; white-space: normal; }
-.bw-tag { color: var(--muted); }
+.bw-table td { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; }
+.bw-table td.bw-tags { white-space: normal; }
+.bw-tag { display: block; color: var(--muted); }
 .bw-tag .oc-num { color: var(--text); }
-.bw-more { color: var(--accent); }
+.bw-more { display: block; color: var(--accent); }
 .share-cell { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .share-bar {
   display: inline-block;
