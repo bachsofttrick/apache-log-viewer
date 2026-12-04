@@ -16,7 +16,7 @@ const COLUMNS = [
   { key: 'country', label: 'Country' },
   { key: 'method', label: 'Method' },
   { key: 'status', label: 'Status' },
-  { key: 'bytes', label: 'Bytes' },
+  { key: 'bytes', label: 'Size' },
   { key: 'path', label: 'Path' },
   { key: 'referer', label: 'Referrer' },
   { key: 'ua', label: 'User agent' },

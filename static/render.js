@@ -160,7 +160,7 @@ function renderRows() {
       `<td class="cell-ip">${esc(short(row.ip, 24))}</td>${countryCell}`,
       `<td>${esc(row.method)}</td>`,
       `<td><span class="status ${cls}">${esc(row.status)}</span></td>`,
-      `<td class="oc-num">${esc(row.bytes)}</td>`,
+      `<td class="oc-num">${esc(prettyBytes(row.bytes))}</td>`,
       `<td class="cell-path" title="${esc(row.path)}">${esc(short(row.path))}</td>`,
       `<td title="${esc(row.referer)}">${esc(short(row.referer, 60))}</td>`,
       `<td title="${esc(row.ua)}">${esc(short(row.ua, 60))}</td>`,
