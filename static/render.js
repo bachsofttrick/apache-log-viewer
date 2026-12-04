@@ -30,10 +30,15 @@ function renderFacets() {
       return `<button class="facet-value" type="button" data-facet="${key}" data-value="${esc(v.value)}" aria-pressed="${isSelected}" title="${esc(v.value)}">` +
         `<span class="box">${isSelected ? '✓' : ''}</span><span class="label">${esc(v.value === '' ? '(empty)' : v.value)}</span><span class="count">${nf.format(v.count)}</span></button>`;
     }).join('');
-    return `<div class="facet">
+    const hidden = info.distinct - info.values.length;
+    const more = hidden > 0 && currentFacetLimit(key) < FACET_LIMIT_MAX
+      ? `<button class="facet-more" type="button" data-more="${key}">Show more <span class="count">${nf.format(hidden)}</span></button>`
+      : '';
+    return `<div class="facet${state.facetLimits[key] ? ' expanded' : ''}">
       <div class="facet-head"><span class="facet-title">${label}</span><span class="facet-meta">${nf.format(info.distinct)} distinct${selected.size ? ` · ${selected.size} selected` : ''}</span></div>
       <input class="facet-search" type="search" data-facet="${key}" value="${esc(searchValue)}" placeholder="Find a value to filter..." autocomplete="off">
       <div class="facet-values" data-facet="${key}">${values || '<span class="facet-empty">No values in current selection</span>'}</div>
+      ${more}
     </div>`;
   }).join('');
 

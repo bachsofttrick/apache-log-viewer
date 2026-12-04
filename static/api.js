@@ -17,6 +17,7 @@ function queryParams() {
     limit: state.limit,
     facetFocus: state.facetFocus,
     facetQuery: state.facetQueries[state.facetFocus] || '',
+    facetLimits: { ...state.facetLimits },
   };
 }
 
@@ -88,6 +89,7 @@ function loadFiles(fileList) {
   state.result = null;
   state.filters = emptyFilters();
   state.facetQueries = {};
+  state.facetLimits = {};
   state.facetFocus = '';
   state.sort = 'time';
   state.dir = 'desc';

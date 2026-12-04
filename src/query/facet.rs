@@ -97,7 +97,8 @@ pub(super) fn facet_values(
     f: &Compiled,
 ) -> Facet {
     let focused = f.facet_focus == field && !f.facet_query.is_empty();
-    let limit = if focused { 60 } else { 12 };
+    let base = if focused { 60 } else { 12 };
+    let limit = f.facet_limits.get(field).copied().unwrap_or(base).max(base);
     let (counts, distinct) = count_field(data, field, params, f);
     let dict = dict_for(data, field);
     let mut top: BinaryHeap<Reverse<FacetRank<'_>>> = BinaryHeap::with_capacity(limit);

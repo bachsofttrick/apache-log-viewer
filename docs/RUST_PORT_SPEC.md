@@ -235,6 +235,8 @@ pub struct QueryParams {
     pub facet_focus: String,
     #[serde(rename = "facetQuery")]
     pub facet_query: String,
+    #[serde(rename = "facetLimits")]
+    pub facet_limits: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -317,8 +319,10 @@ Query semantics:
 - Sort by `time` uses `data.order` (reverse it for desc). Other columns sort by id/numeric
   with a row-index tie break, then honor `dir`.
 - Facet limits: 12 values normally, 60 when the facet is focused and has a non-empty query.
-  Focused values are filtered by lowercase substring. Always append selected values that are
-  absent with count 0. Sort by count desc, then value asc (byte-wise string compare).
+  `facetLimits` maps a facet name to a larger limit for that facet only; values are capped at
+  1000 and never drop below the default. Focused values are filtered by lowercase substring.
+  Always append selected values that are absent with count 0. Sort by count desc, then value asc
+  (byte-wise string compare).
 - Bandwidth aggregates over **all matched rows**, not just the page. Negative bytes count as 0.
   IP leaders sort by bytes desc then ip asc; country leaders by bytes desc then country name
   asc; top 5. Per-leader UA/IP lists sort by bytes desc then name asc. `share` = leader bytes

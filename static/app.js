@@ -22,6 +22,9 @@ const COLUMNS = [
   { key: 'ua', label: 'User agent' },
 ];
 
+const FACET_LIMIT_STEP = 50;
+const FACET_LIMIT_MAX = 1000;
+
 const nf = new Intl.NumberFormat('en-US');
 const emptyFilters = () => ({
   q: '', ip: [], method: [], status: [], path: [], referer: [], ua: [], country: [],
@@ -35,6 +38,7 @@ const state = {
   limit: 50,
   facetFocus: '',
   facetQueries: {},
+  facetLimits: {},
   datasetId: null,
   meta: null,
   result: null,
@@ -44,6 +48,7 @@ const state = {
 const countryAvailable = () => Boolean(state.meta && state.meta.country_available);
 const visibleFacets = () => countryAvailable() ? FACETS : FACETS.filter((facet) => facet.key !== 'country');
 const visibleColumns = () => countryAvailable() ? COLUMNS : COLUMNS.filter((column) => column.key !== 'country');
+const currentFacetLimit = (key) => state.facetLimits[key] || (state.facetFocus === key && state.facetQueries[key] ? 60 : 12);
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

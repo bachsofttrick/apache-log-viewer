@@ -221,6 +221,19 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .facet-value .label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .facet-value .count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
 .facet-empty { color: var(--muted); font-size: 12px; padding: 4px 6px; }
+.facet.expanded .facet-values { max-height: 420px; }
+.facet-more {
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.facet-more:hover { text-decoration: underline; }
+.facet-more .count { color: var(--muted); margin-left: 4px; }
 
 .active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .active-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; margin-right: 4px; }

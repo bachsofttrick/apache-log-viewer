@@ -45,6 +45,13 @@ $('statusClasses').addEventListener('click', (event) => {
 });
 
 $('facets').addEventListener('click', (event) => {
+  const more = event.target.closest('[data-more]');
+  if (more) {
+    const facet = more.dataset.more;
+    state.facetLimits[facet] = Math.min(FACET_LIMIT_MAX, currentFacetLimit(facet) + FACET_LIMIT_STEP);
+    query();
+    return;
+  }
   const btn = event.target.closest('.facet-value');
   if (!btn) return;
   const { facet, value } = btn.dataset;
@@ -101,6 +108,7 @@ $('clearAll').addEventListener('click', () => {
   state.filters = emptyFilters();
   for (const id of ['globalSearch', 'dateFrom', 'dateTo', 'bytesMin', 'bytesMax']) $(id).value = '';
   state.facetQueries = {};
+  state.facetLimits = {};
   state.facetFocus = '';
   query();
 });

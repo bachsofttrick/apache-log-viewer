@@ -33,6 +33,8 @@ pub struct QueryParams {
     pub facet_focus: String,
     #[serde(rename = "facetQuery")]
     pub facet_query: String,
+    #[serde(rename = "facetLimits")]
+    pub facet_limits: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -148,6 +150,7 @@ struct Compiled {
     limit: usize,
     facet_focus: String,
     facet_query: String,
+    facet_limits: BTreeMap<String, usize>,
 }
 
 fn intern_ids(dict: &Dictionary, values: &[String]) -> BTreeSet<u32> {
@@ -199,6 +202,11 @@ fn compile(data: &LogData, params: &QueryParams) -> Compiled {
         },
         facet_focus: params.facet_focus.clone(),
         facet_query: params.facet_query.to_lowercase(),
+        facet_limits: params
+            .facet_limits
+            .iter()
+            .map(|(field, limit)| (field.clone(), (*limit).min(1000)))
+            .collect(),
     }
 }
 
