@@ -23,7 +23,7 @@ body {
   font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-.app { max-width: 1600px; margin: 0 auto; padding: 24px; }
+.app { width: 100%; padding: 24px; }
 
 .topbar {
   display: flex;
@@ -61,7 +61,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; }
 }
 .stat-pill strong { color: var(--text); font-weight: 650; }
 
-main { display: grid; gap: 20px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
