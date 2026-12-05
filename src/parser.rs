@@ -1,9 +1,28 @@
 use crate::country::CountryLookup;
 use crate::model::{Dictionary, LogData, RawSpan, UNKNOWN_COUNTRY};
+use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 
 pub struct InputFile {
     pub name: String,
     pub bytes: Vec<u8>,
+}
+
+struct LineSpan {
+    file: u32,
+    start: usize,
+    stop: usize,
+}
+
+struct ParsedLine {
+    ip: String,
+    method: String,
+    path: String,
+    referer: String,
+    ua: String,
+    millis: i64,
+    offset: i32,
+    status: i32,
+    bytes: i64,
 }
 
 const MONTHS: [&str; 12] = [
@@ -220,8 +239,61 @@ pub fn parse_files(inputs: Vec<InputFile>, lookup: &dyn CountryLookup) -> LogDat
         files.push(input.bytes);
     }
 
-    let mut spans = Vec::new();
-    let mut time_ms = Vec::new();
+    let mut line_spans = Vec::new();
+    for (file_index, bytes) in files.iter().enumerate() {
+        let mut pos = 0;
+        for _ in 0..count_lines(bytes) {
+            let start = pos;
+            let end = bytes[pos..]
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(bytes.len(), |offset| pos + offset);
+            let mut stop = end;
+            if stop > pos && bytes[stop - 1] == b'\r' {
+                stop -= 1;
+            }
+            line_spans.push(LineSpan {
+                file: file_index as u32,
+                start,
+                stop,
+            });
+            pos = end + 1;
+        }
+    }
+
+    let parsed: Vec<Option<ParsedLine>> = line_spans
+        .par_iter()
+        .with_min_len(256)
+        .map(|span| {
+            let bytes = &files[span.file as usize];
+            let line = String::from_utf8_lossy(&bytes[span.start..span.stop]);
+            let (ip, time_raw, request, status_raw, byte_raw, referer, ua) = parse_line(&line)?;
+            let (millis, offset) = parse_time(time_raw);
+            let (method, path) = split_request(request);
+            Some(ParsedLine {
+                ip: ip.to_string(),
+                method: method.to_string(),
+                path: path.to_string(),
+                referer: referer.to_string(),
+                ua: ua.to_string(),
+                millis,
+                offset,
+                status: if status_raw == "-" {
+                    0
+                } else {
+                    status_raw.parse::<i32>().unwrap_or(0)
+                },
+                bytes: if byte_raw == "-" {
+                    -1
+                } else {
+                    byte_raw.parse::<i64>().unwrap_or(0)
+                },
+            })
+        })
+        .collect();
+
+    let mut spans = Vec::with_capacity(line_spans.len());
+    let mut time_ms = Vec::with_capacity(line_spans.len());
     let mut ip_ids = Vec::new();
     let mut method_ids = Vec::new();
     let mut statuses = Vec::new();
@@ -239,62 +311,34 @@ pub fn parse_files(inputs: Vec<InputFile>, lookup: &dyn CountryLookup) -> LogDat
     let mut min_time = 0;
     let mut max_time = 0;
 
-    for (file_index, bytes) in files.iter().enumerate() {
-        let mut pos = 0;
-        for _ in 0..count_lines(bytes) {
-            let start = pos;
-            let end = bytes[pos..]
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .map_or(bytes.len(), |offset| pos + offset);
-            let mut stop = end;
-            if stop > pos && bytes[stop - 1] == b'\r' {
-                stop -= 1;
-            }
-            let line = String::from_utf8_lossy(&bytes[start..stop]);
-            pos = end + 1;
-
-            let Some((ip, time_raw, request, status_raw, byte_raw, referer, ua)) =
-                parse_line(&line)
-            else {
-                parse_errors += 1;
-                continue;
-            };
-            let (millis, offset) = parse_time(time_raw);
-            if time_ms.is_empty() {
-                tz_offset_min = offset;
-            }
-            let (method, path) = split_request(request);
-
-            let row = time_ms.len();
-            time_ms.push(millis);
-            ip_ids.push(dict_ip.id_for(ip));
-            method_ids.push(dict_method.id_for(method) as u16);
-            path_ids.push(dict_path.id_for(path));
-            statuses.push(if status_raw == "-" {
-                0
-            } else {
-                status_raw.parse::<i32>().unwrap_or(0)
-            });
-            byte_counts.push(if byte_raw == "-" {
-                -1
-            } else {
-                byte_raw.parse::<i64>().unwrap_or(0)
-            });
-            referer_ids.push(dict_referer.id_for(referer));
-            ua_ids.push(dict_ua.id_for(ua));
-            spans.push(RawSpan {
-                file: file_index as u32,
-                start: start as u32,
-                end: stop as u32,
-            });
-            if row == 0 {
-                min_time = millis;
-                max_time = millis;
-            } else {
-                min_time = min_time.min(millis);
-                max_time = max_time.max(millis);
-            }
+    for (span, parsed) in line_spans.iter().zip(parsed) {
+        let Some(parsed) = parsed else {
+            parse_errors += 1;
+            continue;
+        };
+        if time_ms.is_empty() {
+            tz_offset_min = parsed.offset;
+        }
+        let row = time_ms.len();
+        time_ms.push(parsed.millis);
+        ip_ids.push(dict_ip.id_for(&parsed.ip));
+        method_ids.push(dict_method.id_for(&parsed.method) as u16);
+        path_ids.push(dict_path.id_for(&parsed.path));
+        statuses.push(parsed.status);
+        byte_counts.push(parsed.bytes);
+        referer_ids.push(dict_referer.id_for(&parsed.referer));
+        ua_ids.push(dict_ua.id_for(&parsed.ua));
+        spans.push(RawSpan {
+            file: span.file,
+            start: span.start as u32,
+            end: span.stop as u32,
+        });
+        if row == 0 {
+            min_time = parsed.millis;
+            max_time = parsed.millis;
+        } else {
+            min_time = min_time.min(parsed.millis);
+            max_time = max_time.max(parsed.millis);
         }
     }
 
