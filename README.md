@@ -4,13 +4,13 @@
 
 A browser UI for Apache **combined** format access logs. Uploaded files are parsed in the
 browser by Web Workers into columnar typed arrays, countries are resolved from a bundled
-MaxMind database, and cross-filter queries run in a worker. There is no backend. The app is
-static HTML, CSS, and JavaScript under `static/`.
+MaxMind database, and cross-filter queries are split across all available CPU cores. There is
+no backend. The app is static HTML, CSS, and JavaScript under `static/`.
 
 ## Tech stack
 
 - Frontend: HTML, JS, CSS
-- Processing: two Web Workers (parse worker and query worker)
+- Processing: one parse worker plus N query workers (N = hardware concurrency, capped at 8)
 - Country data: MaxMind GeoLite2 Country database read in JavaScript
 
 ## Run
@@ -40,19 +40,23 @@ by the static app and can still be run with `cargo run --release` and tested wit
 ## Architecture
 
 The main thread reads files with `FileReader` and forwards progress to the UI. The parse worker
-decodes log lines into typed-array columns and enriches rows with country data. It transfers the
-dataset to the query worker, which answers every filter change. The main thread only coordinates
-messages and renders results.
+decodes log lines into typed-array columns and enriches rows with country data. Each filter
+change is broadcast to N query workers; each worker scans every Nth row and returns a partial
+result. The main thread merges the partials into one `QueryResult`, builds the page rows from
+the full dataset it keeps, and renders them. Raw log bytes never leave the main thread.
 
 ```text
-File input -> main thread (FileReader) -> parse worker -> columnar dataset -> query worker
-                    |                          |                                |
-               progress UI            country lookup                    facets, rows,
-                                                                          bandwidth, stats
+File input -> main thread (FileReader) -> parse worker -> columnar dataset -> N query workers
+                    |                          |                                  |
+               progress UI            country lookup                    partial scan + facets
+                                                                               |
+                                            main thread merge -> rows, bandwidth, stats
 ```
 
 The module contract, including exact function names and JSON keys, lives in
-`docs/JS_PORT_PLAN.md`. The old Axum contract lives in `docs/RUST_PORT_SPEC.md`.
+`docs/JS_PORT_PLAN.md`. The parallel sharding and merge contract lives in
+`docs/PARALLEL_QUERY_PLAN.md`, with the payload tuning in `docs/PARALLEL_TUNING_PLAN.md`. The old
+Axum contract lives in `docs/RUST_PORT_SPEC.md`.
 
 ## Log format
 
@@ -94,6 +98,7 @@ rows, not just the current page.
 - `static/js/parser.js` - combined log parser and dataset builder
 - `static/js/mmdb.js` - MaxMind database reader
 - `static/js/query.js` - cross-filter query engine, facets, sorting, bandwidth
+- `static/js/parallel.js` - query sharding and partial-result merge
 - `static/js/worker.js` - worker message protocol
 - `static/js/worker-client.js` - main thread worker client
 - `static/db/GeoLite2-Country.mmdb` - country database bundled with the static site

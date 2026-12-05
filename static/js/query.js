@@ -203,11 +203,14 @@
     return { matched, byIp, byCountry, bytesSum, bytesCount, statusTotals };
   }
 
-  function countField(data, field, f) {
+  function countField(data, field, f, shardIndex, shardCount) {
+    const start = shardIndex || 0;
+    const step = shardCount || 1;
+    const n = data.timeMs.length;
     const dict = dictFor(data, field);
     if (dict) {
       const dense = new Array(dict.values.length).fill(0);
-      for (let row = 0; row < data.timeMs.length; row++) {
+      for (let row = start; row < n; row += step) {
         if (matches(data, row, f, field)) dense[columnValue(data, field, row)]++;
       }
       const counts = [];
@@ -221,7 +224,7 @@
       return { counts, distinct };
     }
     const counts = new Map();
-    for (let row = 0; row < data.timeMs.length; row++) {
+    for (let row = start; row < n; row += step) {
       if (!matches(data, row, f, field)) continue;
       const key = field === 'statusClass'
         ? Math.trunc(data.status[row] / 100)
@@ -238,12 +241,11 @@
     return f.selected[field] || [];
   }
 
-  function facetValues(data, field, f) {
+  function selectFacetFromCounts(data, field, f, counted) {
     const focused = f.facetFocus === field && f.facetQuery !== '';
     const base = focused ? 60 : 12;
     const requested = f.facetLimits[field];
     const limit = Math.max(requested == null ? base : requested, base);
-    const counted = countField(data, field, f);
     const dict = dictFor(data, field);
     const entries = [];
     for (const [key, count] of counted.counts) {
@@ -263,6 +265,10 @@
     }
     values.sort((a, b) => b.count - a.count || compareText(a.value, b.value));
     return { values: values.slice(0, limit), distinct: counted.distinct };
+  }
+
+  function facetValues(data, field, f) {
+    return selectFacetFromCounts(data, field, f, countField(data, field, f));
   }
 
   function sortedUas(data, uas) {
@@ -341,6 +347,27 @@
     return remainder * 2 >= bytesCount ? quotient + 1 : quotient;
   }
 
+  function buildRow(data, row, lib) {
+    const context = lib || globalRoot.AL;
+    const formatTime = context && typeof context.formatTime === 'function' ? context.formatTime : null;
+    const rawLine = context && typeof context.rawLine === 'function' ? context.rawLine : null;
+    const countryId = data.country[row];
+    return {
+      index: row,
+      time: formatTime ? formatTime(data, row) : '-',
+      ip: dictValue(data.dictIp, data.ip[row]),
+      country: data.countryCodes && data.countryCodes[countryId] != null ? data.countryCodes[countryId] : '',
+      countryName: dictValue(data.dictCountry, countryId),
+      method: dictValue(data.dictMethod, data.method[row]),
+      status: data.status[row] === 0 ? '-' : String(data.status[row]),
+      bytes: data.bytes[row] < 0 ? '-' : String(data.bytes[row]),
+      path: dictValue(data.dictPath, data.path[row]),
+      referer: dictValue(data.dictReferer, data.referer[row]),
+      ua: dictValue(data.dictUa, data.ua[row]),
+      raw: rawLine ? rawLine(data, row) : '',
+    };
+  }
+
   function runQuery(data, params) {
     const started = now();
     const f = compile(data, params);
@@ -359,25 +386,7 @@
     }
 
     const lib = globalRoot.AL;
-    const formatTime = lib && typeof lib.formatTime === 'function' ? lib.formatTime : null;
-    const rawLine = lib && typeof lib.rawLine === 'function' ? lib.rawLine : null;
-    const rows = scan.matched.slice(f.offset, f.offset + f.limit).map((row) => {
-      const countryId = data.country[row];
-      return {
-        index: row,
-        time: formatTime ? formatTime(data, row) : '-',
-        ip: dictValue(data.dictIp, data.ip[row]),
-        country: data.countryCodes && data.countryCodes[countryId] != null ? data.countryCodes[countryId] : '',
-        countryName: dictValue(data.dictCountry, countryId),
-        method: dictValue(data.dictMethod, data.method[row]),
-        status: data.status[row] === 0 ? '-' : String(data.status[row]),
-        bytes: data.bytes[row] < 0 ? '-' : String(data.bytes[row]),
-        path: dictValue(data.dictPath, data.path[row]),
-        referer: dictValue(data.dictReferer, data.referer[row]),
-        ua: dictValue(data.dictUa, data.ua[row]),
-        raw: rawLine ? rawLine(data, row) : '',
-      };
-    });
+    const rows = scan.matched.slice(f.offset, f.offset + f.limit).map((row) => buildRow(data, row, lib));
 
     return {
       total: scan.matched.length,
@@ -395,5 +404,9 @@
     };
   }
 
-  return { runQuery };
+  return { runQuery, _internals: {
+    FACET_FIELDS, compile, matches, columnValue, countField,
+    selectFacetFromCounts, buildRow, bandwidthOf, countryBandwidthOf,
+    average, makeAgg, addBytes, dictValue, compareText,
+  } };
 });

@@ -1,6 +1,6 @@
 'use strict';
 
-importScripts('./model.js', './parser.js', './mmdb.js', './query.js');
+importScripts('./model.js', './parser.js', './mmdb.js', './query.js', './parallel.js');
 
 let countryInfo = { available: false, error: null, lookup: () => null };
 let dataset = null;
@@ -84,15 +84,25 @@ self.addEventListener('message', (event) => {
         break;
       }
 
-      case 'adopt':
+      case 'adopt': {
         dataset = message.data;
-        reply({ type: 'adopted' });
+        const adopted = { type: 'adopted' };
+        if (message.adoptId !== undefined) adopted.adoptId = message.adoptId;
+        reply(adopted);
         break;
+      }
 
       case 'query': {
         if (!dataset) throw new Error('No dataset has been adopted');
         const result = AL.runQuery(dataset, message.params || {});
         reply({ type: 'queried', requestId: message.requestId, result });
+        break;
+      }
+
+      case 'queryShard': {
+        if (!dataset) throw new Error('No dataset has been adopted');
+        const partial = AL.queryShard(dataset, message.params || {}, message.shardIndex, message.shardCount);
+        reply({ type: 'shardQueried', requestId: message.requestId, shardIndex: message.shardIndex, partial });
         break;
       }
 
