@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "build": "cargo build --release",
-    "serve": "cargo run --release"
+    "serve": "cargo run --release",
+    "start": "python3 -m http.server 3000 --directory static",
+    "test:js": "node --test tests/js/*.test.js"
   }
 }

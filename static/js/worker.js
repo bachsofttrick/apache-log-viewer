@@ -1,0 +1,105 @@
+'use strict';
+
+importScripts('./model.js', './parser.js', './mmdb.js', './query.js');
+
+let countryInfo = { available: false, error: null, lookup: () => null };
+let dataset = null;
+
+function transferBuffers(value) {
+  const buffers = [];
+  const seen = new Set();
+  const visited = new Set();
+  const visit = (item) => {
+    if (item == null) return;
+    if (item instanceof ArrayBuffer) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        buffers.push(item);
+      }
+      return;
+    }
+    if (ArrayBuffer.isView(item)) {
+      visit(item.buffer);
+      return;
+    }
+    if (typeof item !== 'object' || visited.has(item)) return;
+    visited.add(item);
+    if (Array.isArray(item)) {
+      for (const entry of item) visit(entry);
+      return;
+    }
+    for (const key of Object.keys(item)) visit(item[key]);
+  };
+  visit(value);
+  return buffers;
+}
+
+function reply(message, transfer) {
+  self.postMessage(message, transfer || []);
+}
+
+function fail(message, requestId) {
+  const response = { type: 'error', message: String(message && message.message || message) };
+  if (requestId !== undefined) response.requestId = requestId;
+  reply(response);
+}
+
+self.addEventListener('message', (event) => {
+  const message = event.data || {};
+  try {
+    switch (message.type) {
+      case 'openMmdb':
+        countryInfo = AL.openMmdb(message.buffer);
+        reply({
+          type: 'mmdbOpened',
+          available: Boolean(countryInfo.available),
+          error: countryInfo.error || null,
+        });
+        break;
+
+      case 'parse': {
+        const files = (message.files || []).map((file) => ({
+          name: file.name,
+          bytes: file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes || []),
+        }));
+        let lastPct = 0;
+        const onProgress = (pct) => {
+          const value = Math.max(lastPct, Math.min(100, Number(pct) || 0));
+          if (value <= lastPct) return;
+          lastPct = value;
+          reply({ type: 'progress', phase: 'Parsing files', pct: value });
+        };
+        const data = AL.parseFiles(files, countryInfo || { lookup: () => null }, onProgress);
+        const input = message.meta || {};
+        const meta = AL.buildMeta(data, {
+          name: input.name,
+          size: input.size,
+          fileCount: input.fileCount,
+          elapsedMs: Date.now() - (input.startedAt || Date.now()),
+          countryAvailable: Boolean(countryInfo.available),
+          countryError: countryInfo.error || null,
+        });
+        onProgress(100);
+        reply({ type: 'parsed', meta, data }, transferBuffers(data));
+        break;
+      }
+
+      case 'adopt':
+        dataset = message.data;
+        reply({ type: 'adopted' });
+        break;
+
+      case 'query': {
+        if (!dataset) throw new Error('No dataset has been adopted');
+        const result = AL.runQuery(dataset, message.params || {});
+        reply({ type: 'queried', requestId: message.requestId, result });
+        break;
+      }
+
+      default:
+        fail(`Unknown message type: ${message.type}`, message.requestId);
+    }
+  } catch (error) {
+    fail(error, message.requestId);
+  }
+});

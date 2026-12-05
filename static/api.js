@@ -25,18 +25,7 @@ function query() {
   if (state.datasetId == null) return;
   const id = ++requestId;
   $('loadingOverlay').classList.add('active');
-  fetch(`/api/datasets/${encodeURIComponent(state.datasetId)}/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(queryParams()),
-  }).then((response) => {
-    if (!response.ok) {
-      return response.json().catch(() => ({})).then((body) => {
-        throw new Error(body.error || `HTTP ${response.status}`);
-      });
-    }
-    return response.json();
-  }).then((result) => {
+  queryInWorker(queryParams()).then((result) => {
     if (id !== requestId) return;
     $('loadingOverlay').classList.remove('active');
     state.result = result;
@@ -82,8 +71,7 @@ function loadFiles(fileList) {
   files.sort((a, b) => a.name.localeCompare(b.name));
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const label = files.length === 1 ? files[0].name : `${files[0].name} + ${files.length - 1} more`;
-  requestId++;
-  if (activeUpload) activeUpload.abort();
+  const id = ++requestId;
   state.datasetId = null;
   state.meta = null;
   state.result = null;
@@ -98,42 +86,18 @@ function loadFiles(fileList) {
   for (const inputId of ['globalSearch', 'dateFrom', 'dateTo', 'bytesMin', 'bytesMax']) $(inputId).value = '';
   $('viewer').hidden = true;
   $('topbarStats').innerHTML = '';
-  $('fileInfo').textContent = `Uploading ${label}...`;
+  $('fileInfo').textContent = `Parsing ${label}...`;
   $('dropTitle').textContent = `${label} · ${prettyBytes(totalBytes)}`;
-  $('dropHint').textContent = 'Files are parsed on the server and kept in memory for this session.';
+  $('dropHint').textContent = 'Files are parsed in your browser. Nothing is uploaded.';
 
-  const form = new FormData();
-  for (const file of files) form.append('files', file, file.name);
-
-  const xhr = new XMLHttpRequest();
-  activeUpload = xhr;
-  xhr.open('POST', '/api/datasets');
-  xhr.upload.onprogress = (event) => {
-    if (xhr !== activeUpload) return;
-    if (!event.lengthComputable) {
-      showProgress('Uploading files', null, label);
-      return;
-    }
-    const pct = event.total ? Math.round(event.loaded / event.total * 100) : 0;
-    showProgress('Uploading files', pct, `${prettyBytes(event.loaded)} / ${prettyBytes(event.total)}`);
-  };
-  xhr.onload = () => {
-    if (xhr !== activeUpload) return;
-    activeUpload = null;
-    if (xhr.status < 200 || xhr.status >= 300) {
-      hideProgress();
-      $('fileInfo').textContent = `Upload failed: ${errorText(xhr.responseText)}`;
-      return;
-    }
-    let meta;
-    try {
-      meta = JSON.parse(xhr.responseText);
-    } catch (error) {
-      hideProgress();
-      $('fileInfo').textContent = `Upload failed: ${error.message}`;
-      return;
-    }
-    state.datasetId = meta.id;
+  showProgress('Reading files', null, label);
+  parseFilesInWorker(files, (phase, pct, detail) => {
+    if (id !== requestId) return;
+    showProgress(phase, pct, detail);
+  }).then(({ meta }) => {
+    if (id !== requestId) return;
+    const datasetId = Date.now().toString(16) + Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
+    state.datasetId = datasetId;
     state.meta = meta;
     renderMeta();
     const logDate = (ms) => new Date(ms + meta.tz_offset_min * 60000).toISOString().slice(0, 10);
@@ -146,21 +110,14 @@ function loadFiles(fileList) {
     $('dropTitle').textContent = `${meta.name} is loaded`;
     $('dropHint').textContent = 'Choose files to replace this set.';
     showProgress('Ready', 100, `${nf.format(meta.total_lines)} lines in ${meta.elapsed_ms} ms`);
-    setTimeout(() => { if (state.datasetId === meta.id) hideProgress(); }, 500);
+    setTimeout(() => { if (state.datasetId === datasetId) hideProgress(); }, 500);
     $('viewer').hidden = false;
     query();
-  };
-  xhr.onerror = () => {
-    if (xhr !== activeUpload) return;
-    activeUpload = null;
+  }).catch((error) => {
+    if (id !== requestId) return;
     hideProgress();
-    $('fileInfo').textContent = 'Could not upload files: network error';
-  };
-  xhr.onabort = () => {
-    if (xhr === activeUpload) activeUpload = null;
-  };
-  showProgress('Uploading files', null, label);
-  xhr.send(form);
+    $('fileInfo').textContent = `Could not parse files: ${error.message}`;
+  });
 }
 
 function renderMeta() {

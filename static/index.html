@@ -24,7 +24,7 @@
         <label class="drop-zone" id="dropZone" for="fileInput">
           <span class="drop-icon">⇧</span>
           <span class="drop-title" id="dropTitle">Drop Apache access logs here, or click to choose files</span>
-          <span class="drop-hint" id="dropHint">Files are parsed on the server and kept in memory for this session.</span>
+          <span class="drop-hint" id="dropHint">Files are parsed in your browser. Nothing is uploaded.</span>
           <input id="fileInput" type="file" multiple hidden>
         </label>
         <div class="progress" id="progress" hidden>
@@ -134,6 +134,7 @@
   </div>
 
   <script src="app.js"></script>
+  <script src="js/worker-client.js"></script>
   <script src="api.js"></script>
   <script src="render.js"></script>
   <script src="events.js"></script>
