@@ -10,7 +10,7 @@ no backend. The app is static HTML, CSS, and JavaScript under `static/`.
 ## Tech stack
 
 - Frontend: HTML, JS, CSS
-- Processing: one parse worker plus N query workers (N = hardware concurrency, capped at 8)
+- Processing: N workers shared by parsing and querying (N = hardware concurrency, capped at 8)
 - Country data: MaxMind GeoLite2 Country database read in JavaScript
 
 ## Run
@@ -39,24 +39,28 @@ by the static app and can still be run with `cargo run --release` and tested wit
 
 ## Architecture
 
-The main thread reads files with `FileReader` and forwards progress to the UI. The parse worker
-decodes log lines into typed-array columns and enriches rows with country data. Each filter
-change is broadcast to N query workers; each worker scans every Nth row and returns a partial
-result. The main thread merges the partials into one `QueryResult`, builds the page rows from
-the full dataset it keeps, and renders them. Raw log bytes never leave the main thread.
+The main thread reads files with `FileReader`, then splits the bytes into newline-aligned chunks
+and sends each chunk to a different worker. Workers decode lines into typed-array columns with
+their own local dictionaries and return partials. The main thread merges the partials in file and
+byte order, remaps dictionary ids, resolves countries from the MaxMind database, and builds the
+time-ordered row index. Each filter change is broadcast to the same N workers; each worker scans
+every Nth row and returns a partial result. The main thread merges those partials into one
+`QueryResult` and builds the page rows from the full dataset it keeps.
 
 ```text
-File input -> main thread (FileReader) -> parse worker -> columnar dataset -> N query workers
-                    |                          |                                  |
-               progress UI            country lookup                    partial scan + facets
-                                                                               |
-                                            main thread merge -> rows, bandwidth, stats
+File input -> main thread (FileReader) -> N workers parse chunks -> main thread merge
+                    |                          |                          |
+               progress UI            local columns + dicts       country lookup + row index
+                                                                          |
+                                      N workers <- slim dataset <-+
+                                             |
+                            main thread merge -> rows, bandwidth, stats
 ```
 
 The module contract, including exact function names and JSON keys, lives in
-`docs/JS_PORT_PLAN.md`. The parallel sharding and merge contract lives in
-`docs/PARALLEL_QUERY_PLAN.md`, with the payload tuning in `docs/PARALLEL_TUNING_PLAN.md`. The old
-Axum contract lives in `docs/RUST_PORT_SPEC.md`.
+`docs/JS_PORT_PLAN.md`. The parallel parse contract lives in `docs/PARALLEL_PARSE_PLAN.md`, the
+query sharding contract in `docs/PARALLEL_QUERY_PLAN.md`, and the payload tuning in
+`docs/PARALLEL_TUNING_PLAN.md`. The old Axum contract lives in `docs/RUST_PORT_SPEC.md`.
 
 ## Log format
 
@@ -95,7 +99,8 @@ rows, not just the current page.
 - `static/api.js` - worker coordination entry points used by the UI
 - `static/render.js`, `static/events.js` - rendering and event handlers
 - `static/js/model.js` - dictionaries, LogData helpers, time formatting, meta
-- `static/js/parser.js` - combined log parser and dataset builder
+- `static/js/parser.js` - combined log parser, serial builder, and shard parser
+- `static/js/parallel-parse.js` - chunk planning and partial dataset merge
 - `static/js/mmdb.js` - MaxMind database reader
 - `static/js/query.js` - cross-filter query engine, facets, sorting, bandwidth
 - `static/js/parallel.js` - query sharding and partial-result merge

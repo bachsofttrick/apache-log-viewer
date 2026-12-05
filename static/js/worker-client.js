@@ -1,15 +1,13 @@
 'use strict';
 
 const client = {
-  parseWorker: null,
   queryWorkers: [],
   dataset: null,
   ready: null,
-  resolveReady: null,
-  readyResolved: false,
-  countryAvailable: false,
+  countryInfo: { available: false, error: null, lookup: () => null },
   countryError: '',
-  parsePending: null,
+  parseJobs: new Map(),
+  nextParseId: 1,
   adoptPending: null,
   nextAdoptId: 1,
   queries: new Map(),
@@ -59,71 +57,68 @@ function collectBuffers(value) {
   return buffers;
 }
 
-function resolveWorkers(available, error) {
-  if (client.readyResolved) return;
-  client.readyResolved = true;
-  client.countryAvailable = Boolean(available);
-  client.countryError = error || '';
-  client.resolveReady({ countryAvailable: client.countryAvailable, countryError: client.countryError });
-}
-
 function initWorkers() {
   if (client.ready) return client.ready;
-  client.parseWorker = new Worker('./js/worker.js');
-  client.parseWorker.addEventListener('message', handleParseMessage);
-  client.parseWorker.addEventListener('error', handleWorkerError);
   client.queryWorkers = [];
   const count = queryWorkerCount();
   for (let index = 0; index < count; index++) {
     const worker = new Worker('./js/worker.js');
-    worker.addEventListener('message', handleQueryMessage);
+    worker.addEventListener('message', handleWorkerMessage);
     worker.addEventListener('error', handleWorkerError);
     client.queryWorkers.push(worker);
   }
-  client.ready = new Promise((resolve) => { client.resolveReady = resolve; });
-  fetch('./db/GeoLite2-Country.mmdb')
+  client.ready = fetch('./db/GeoLite2-Country.mmdb')
     .then((response) => {
       if (!response.ok) throw new Error(`Country database unavailable (HTTP ${response.status})`);
       return response.arrayBuffer();
     })
     .then((buffer) => {
-      client.parseWorker.postMessage({ type: 'openMmdb', buffer }, [buffer]);
+      client.countryInfo = globalThis.AL.openMmdb(buffer);
+      if (!client.countryInfo.available) {
+        client.countryError = client.countryInfo.error || 'Country database unavailable';
+      }
     })
     .catch((error) => {
-      resolveWorkers(false, String(error && error.message || error));
+      client.countryError = String(error && error.message || error);
+      client.countryInfo = { available: false, error: client.countryError, lookup: () => null };
     });
   return client.ready;
 }
 
-function handleParseMessage(event) {
-  const message = event.data || {};
-  if (message.type === 'mmdbOpened') {
-    resolveWorkers(message.available, message.error);
+function reportParseProgress(job) {
+  if (typeof job.onProgress !== 'function') return;
+  let total = 0;
+  let done = 0;
+  for (let index = 0; index < job.chunks.length; index++) {
+    total += job.chunks[index].size;
+    done += job.chunks[index].size * ((job.pcts[index] || 0) / 100);
+  }
+  const pct = total ? Math.round(done / total * 100) : 100;
+  job.onProgress('Parsing files', pct, job.detail);
+}
+
+function finishParse(job) {
+  client.parseJobs.delete(job.requestId);
+  let data;
+  try {
+    data = globalThis.AL.mergeParseShards(job.partials, {
+      files: job.views,
+      fileNames: job.names,
+      countryInfo: client.countryInfo,
+    });
+  } catch (error) {
+    job.reject(error);
     return;
   }
-  if (message.type === 'progress') {
-    const pending = client.parsePending;
-    if (pending && typeof pending.onProgress === 'function') {
-      pending.onProgress(message.phase || 'Parsing files', message.pct, pending.detail);
-    }
-    return;
-  }
-  if (message.type === 'parsed') {
-    const pending = client.parsePending;
-    client.parsePending = null;
-    if (!pending) return;
-    adoptData(message.data).then(
-      () => pending.resolve({ meta: message.meta, data: message.data }),
-      pending.reject,
-    );
-    return;
-  }
-  if (message.type === 'error') {
-    const pending = client.parsePending;
-    client.parsePending = null;
-    if (pending) pending.reject(new Error(message.message));
-    resolveWorkers(false, message.message);
-  }
+  const meta = globalThis.AL.buildMeta(data, {
+    name: job.name,
+    size: job.totalBytes,
+    fileCount: job.names.length,
+    elapsedMs: Date.now() - job.startedAt,
+    countryAvailable: Boolean(client.countryInfo.available),
+    countryError: client.countryError,
+  });
+  adoptData(data).then(() => job.resolve({ meta, data }), job.reject);
 }
 
 function settleShardQuery(requestId, error) {
@@ -151,8 +146,27 @@ function finishShardQuery(pending) {
   pending.resolve(result);
 }
 
-function handleQueryMessage(event) {
+function handleWorkerMessage(event) {
   const message = event.data || {};
+  if (message.type === 'parseProgress') {
+    const job = client.parseJobs.get(message.requestId);
+    if (!job || message.chunkIndex == null) return;
+    const pct = Math.max(job.pcts[message.chunkIndex] || 0, Number(message.pct) || 0);
+    job.pcts[message.chunkIndex] = Math.min(100, pct);
+    reportParseProgress(job);
+    return;
+  }
+  if (message.type === 'parsedShard') {
+    const job = client.parseJobs.get(message.requestId);
+    if (!job || message.chunkIndex == null) return;
+    if (job.partials[message.chunkIndex] !== undefined) return;
+    job.partials[message.chunkIndex] = message.partial;
+    job.pcts[message.chunkIndex] = 100;
+    job.remaining -= 1;
+    reportParseProgress(job);
+    if (job.remaining === 0) finishParse(job);
+    return;
+  }
   if (message.type === 'adopted') {
     const pending = client.adoptPending;
     if (!pending) return;
@@ -178,6 +192,12 @@ function handleQueryMessage(event) {
   }
   if (message.type === 'error') {
     if (message.requestId !== undefined) {
+      const job = client.parseJobs.get(message.requestId);
+      if (job) {
+        client.parseJobs.delete(message.requestId);
+        job.reject(new Error(message.message));
+        return;
+      }
       if (!settleShardQuery(message.requestId, new Error(message.message))) {
         const pending = client.queries.get(message.requestId);
         if (pending) {
@@ -194,10 +214,10 @@ function handleQueryMessage(event) {
 
 function handleWorkerError(event) {
   const message = String(event.message || 'Worker error');
-  resolveWorkers(false, message);
-  const parse = client.parsePending;
-  client.parsePending = null;
-  if (parse) parse.reject(new Error(message));
+  for (const [requestId, job] of client.parseJobs) {
+    client.parseJobs.delete(requestId);
+    job.reject(new Error(message));
+  }
   const adopt = client.adoptPending;
   client.adoptPending = null;
   if (adopt) adopt.reject(new Error(message));
@@ -280,15 +300,45 @@ function parseFilesInWorker(files, onProgress) {
       report('Reading files', overall, label);
     }));
     return Promise.all(reads).then((buffers) => {
-      const inputs = buffers.map((buffer, index) => ({ name: list[index].name, bytes: new Uint8Array(buffer) }));
+      const views = buffers.map((buffer) => new Uint8Array(buffer));
+      const chunks = globalThis.AL.planParseChunks(views, client.queryWorkers.length);
+      const requestId = client.nextParseId++;
+      const job = {
+        requestId,
+        resolve: null,
+        reject: null,
+        onProgress: report,
+        detail: label,
+        name: label,
+        names: list.map((file) => file.name),
+        totalBytes,
+        startedAt: Date.now(),
+        views,
+        chunks,
+        partials: new Array(chunks.length),
+        pcts: new Array(chunks.length).fill(0),
+        remaining: chunks.length,
+      };
       return new Promise((resolve, reject) => {
-        if (client.parsePending) client.parsePending.reject(new Error('Superseded by a new dataset'));
-        client.parsePending = { resolve, reject, onProgress: report, detail: label };
-        client.parseWorker.postMessage({
-          type: 'parse',
-          files: inputs,
-          meta: { name: label, size: totalBytes, fileCount: list.length, startedAt: Date.now() },
-        }, buffers);
+        job.resolve = resolve;
+        job.reject = reject;
+        for (const [oldId, pending] of client.parseJobs) {
+          pending.reject(new Error('Superseded by a new dataset'));
+          client.parseJobs.delete(oldId);
+        }
+        client.parseJobs.set(requestId, job);
+        report('Reading files', 100, label);
+        chunks.forEach((chunk, index) => {
+          const transfers = [];
+          const segments = chunk.segments.map((segment) => {
+            const copy = views[segment.file].slice(segment.start, segment.end);
+            transfers.push(copy.buffer);
+            return { file: segment.file, start: segment.start, bytes: copy };
+          });
+          const worker = client.queryWorkers[index % client.queryWorkers.length];
+          worker.postMessage({ type: 'parseShard', requestId, chunkIndex: index, segments }, transfers);
+        });
+        if (!chunks.length) finishParse(job);
       });
     });
   });

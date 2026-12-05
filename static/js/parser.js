@@ -177,6 +177,49 @@
     return newlines;
   }
 
+  function scanLines(bytes, onLine) {
+    let pos = 0;
+    const lines = countLines(bytes);
+    for (let lineNumber = 0; lineNumber < lines; lineNumber += 1) {
+      const start = pos;
+      let end = bytes.length;
+      for (let i = pos; i < bytes.length; i += 1) {
+        if (bytes[i] === 10) {
+          end = i;
+          break;
+        }
+      }
+      let stop = end;
+      if (stop > pos && bytes[stop - 1] === 13) stop -= 1;
+      onLine(start, stop, end + 1);
+      pos = end + 1;
+    }
+  }
+
+  function appendRow(data, parsed, model, fileIndex, start, stop) {
+    const { ip, timeRaw, request, status, byteCount, referer, ua } = parsed;
+    const [millis, offset] = parseTime(timeRaw);
+    if (data.timeMs.length === 0) data.tzOffsetMin = offset;
+    const [method, path] = splitRequest(request);
+    const row = data.timeMs.length;
+    data.timeMs.push(millis);
+    data.ip.push(model.idFor(data.dictIp, ip));
+    data.method.push(model.idFor(data.dictMethod, method));
+    data.path.push(model.idFor(data.dictPath, path));
+    data.status.push(status === '-' ? 0 : number(status));
+    data.bytes.push(byteCount === '-' ? -1 : number(byteCount));
+    data.referer.push(model.idFor(data.dictReferer, referer));
+    data.ua.push(model.idFor(data.dictUa, ua));
+    data.spans.push({ file: fileIndex, start, end: stop });
+    if (row === 0) {
+      data.minTime = millis;
+      data.maxTime = millis;
+    } else {
+      data.minTime = Math.min(data.minTime, millis);
+      data.maxTime = Math.max(data.maxTime, millis);
+    }
+  }
+
   function getModel() {
     if (typeof globalThis !== 'undefined' && globalThis.AL && globalThis.AL.createLogData) {
       return globalThis.AL;
@@ -199,57 +242,21 @@
 
     for (let fileIndex = 0; fileIndex < data.files.length; fileIndex += 1) {
       const bytes = data.files[fileIndex];
-      let pos = 0;
-      const lines = countLines(bytes);
-      for (let lineNumber = 0; lineNumber < lines; lineNumber += 1) {
-        const start = pos;
-        let end = bytes.length;
-        for (let i = pos; i < bytes.length; i += 1) {
-          if (bytes[i] === 10) {
-            end = i;
-            break;
-          }
-        }
-        let stop = end;
-        if (stop > pos && bytes[stop - 1] === 13) stop -= 1;
-        const line = decoder.decode(bytes.subarray(start, stop));
-        pos = end + 1;
+      scanLines(bytes, (start, stop, next) => {
         if (onProgress && totalBytes) {
-          const pct = Math.floor((processedBytes + pos) / totalBytes * 100);
+          const pct = Math.floor((processedBytes + next) / totalBytes * 100);
           if (pct > lastPct) {
             lastPct = pct;
             onProgress(pct);
           }
         }
-
-        const parsed = parseLine(line);
+        const parsed = parseLine(decoder.decode(bytes.subarray(start, stop)));
         if (!parsed) {
           data.parseErrors += 1;
-          continue;
+          return;
         }
-        const { ip, timeRaw, request, status, byteCount, referer, ua } = parsed;
-        const [millis, offset] = parseTime(timeRaw);
-        if (data.timeMs.length === 0) data.tzOffsetMin = offset;
-        const [method, path] = splitRequest(request);
-
-        const row = data.timeMs.length;
-        data.timeMs.push(millis);
-        data.ip.push(model.idFor(data.dictIp, ip));
-        data.method.push(model.idFor(data.dictMethod, method));
-        data.path.push(model.idFor(data.dictPath, path));
-        data.status.push(status === '-' ? 0 : number(status));
-        data.bytes.push(byteCount === '-' ? -1 : number(byteCount));
-        data.referer.push(model.idFor(data.dictReferer, referer));
-        data.ua.push(model.idFor(data.dictUa, ua));
-        data.spans.push({ file: fileIndex, start, end: stop });
-        if (row === 0) {
-          data.minTime = millis;
-          data.maxTime = millis;
-        } else {
-          data.minTime = Math.min(data.minTime, millis);
-          data.maxTime = Math.max(data.maxTime, millis);
-        }
-      }
+        appendRow(data, parsed, model, fileIndex, start, stop);
+      });
       processedBytes += bytes.length;
     }
 
@@ -283,5 +290,36 @@
     return model.finishLogData(data);
   }
 
-  return { parseFiles, parseLine, parseTime, splitRequest };
+  function parseShard(segments, onProgress) {
+    const model = getModel();
+    const data = model.createLogData();
+    const totalBytes = segments.reduce((sum, segment) => sum + segment.bytes.length, 0);
+    let processedBytes = 0;
+    let lastPct = 0;
+    for (const segment of segments) {
+      const bytes = segment.bytes instanceof Uint8Array
+        ? segment.bytes
+        : new Uint8Array(segment.bytes || []);
+      scanLines(bytes, (start, stop, next) => {
+        if (onProgress && totalBytes) {
+          const pct = Math.floor((processedBytes + next) / totalBytes * 100);
+          if (pct > lastPct) {
+            lastPct = pct;
+            onProgress(pct);
+          }
+        }
+        const parsed = parseLine(decoder.decode(bytes.subarray(start, stop)));
+        if (!parsed) {
+          data.parseErrors += 1;
+          return;
+        }
+        appendRow(data, parsed, model, segment.file, segment.start + start, segment.start + stop);
+      });
+      processedBytes += bytes.length;
+    }
+    if (onProgress && totalBytes) onProgress(100);
+    return model.finishLogData(data);
+  }
+
+  return { parseFiles, parseShard, parseLine, parseTime, splitRequest };
 });

@@ -1,6 +1,6 @@
 'use strict';
 
-importScripts('./model.js', './parser.js', './mmdb.js', './query.js', './parallel.js');
+importScripts('./model.js', './parser.js', './mmdb.js', './query.js', './parallel.js', './parallel-parse.js');
 
 let countryInfo = { available: false, error: null, lookup: () => null };
 let dataset = null;
@@ -81,6 +81,36 @@ self.addEventListener('message', (event) => {
         });
         onProgress(100);
         reply({ type: 'parsed', meta, data }, transferBuffers(data));
+        break;
+      }
+
+      case 'parseShard': {
+        const segments = (message.segments || []).map((segment) => ({
+          file: segment.file,
+          start: segment.start,
+          bytes: segment.bytes instanceof Uint8Array
+            ? segment.bytes
+            : new Uint8Array(segment.bytes || []),
+        }));
+        let lastPct = 0;
+        const onProgress = (pct) => {
+          const value = Math.max(lastPct, Math.min(100, Number(pct) || 0));
+          if (value <= lastPct) return;
+          lastPct = value;
+          reply({
+            type: 'parseProgress',
+            requestId: message.requestId,
+            chunkIndex: message.chunkIndex,
+            pct: value,
+          });
+        };
+        const partial = AL.parseShard(segments, onProgress);
+        reply({
+          type: 'parsedShard',
+          requestId: message.requestId,
+          chunkIndex: message.chunkIndex,
+          partial,
+        }, transferBuffers(partial));
         break;
       }
 
